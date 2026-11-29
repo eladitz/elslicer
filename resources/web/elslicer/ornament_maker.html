@@ -159,7 +159,7 @@
     <div id="spiralSliders"></div>
     <h3>Preview</h3>
     <div class="seg"><button data-spview="flat">As printed</button><button data-spview="open">Twisted open</button></div>
-    <label class="check"><input type="checkbox" id="spPin"> Twisted on a rod: thin rings joined down the middle, held twisted by a rod hooked into the middle and the top</label>
+    <label class="check"><input type="checkbox" id="spPin" checked> Twisted on a rod: thin rings joined down the middle, held twisted by a rod hooked into the middle and the top</label>
     <div id="pinSliders"></div>
     <label class="check" id="spTwoRow"><input type="checkbox" id="spTwo"> Every other arm in filament 2</label>
     <p class="muted" style="font-size:12px">It prints flat in one piece, no supports. Thread the string through the hole in the middle and knot it underneath: hung by the middle, the rings drop into a cone, and turning the middle twists them. Silk or glitter filament suits it.</p>
@@ -218,7 +218,7 @@ const p = {kind: 'flat',
   puff: 'deer', pH: 80, pT: 6, pRound: 8, pGroove: 0.8,
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
   // spiral
-  spShape: 'round', spD: 90, spW: 3, spGap: 1, spT: 1.6, spArms: 1, spHub: 14, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
+  spShape: 'round', spD: 100, spW: 1.1, spGap: 0.8, spT: 0.4, spArms: 1, spHub: 6, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
   // twisted fins
   fiShape: 'lemon', fiStyle: 'twist', fiD: 70, fiH: 95, fiN: 16, fiTurns: 0.5, fiT: 0.8, fiDepth: 35, fiFoot: 10,
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
@@ -1200,6 +1200,9 @@ let timer = 0;
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
 let shownKind = '';
 function update() {
+  // Settings kept from before the rod was the default still have the old spiral's thick rings: start the rod's instead.
+  if ($('spPin').checked && p.spW === 3 && p.spGap === 1 && p.spT === 1.6 && p.spHub === 14)
+    for (const [key, v] of [['spD', 100], ['spW', 1.1], ['spGap', 0.8], ['spT', 0.4], ['spHub', 6]]) sliders[key](v);
   // Flat things are seen from above, hanger up; baubles from the side.
   const look = p.kind + (p.kind === 'spiral' && $('spPin').checked ? 'rod' : '');
   if (look !== shownKind) { shownKind = look; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' || look === 'spiralrod' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
