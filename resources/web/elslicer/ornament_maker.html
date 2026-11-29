@@ -223,7 +223,7 @@ const p = {kind: 'flat',
   puff: 'deer', pH: 80, pT: 6, pRound: 8, pGroove: 0.8,
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
   // spiral
-  spThresh: 50, spSmooth: 2, spShape: 'round', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 1.5, spD: 100, spW: 1.1, spGap: 0.8, spT: 0.4, spArms: 1, spHub: 6, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
+  spThresh: 50, spSmooth: 2, spShape: 'round', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 1.5, spD: 100, spW: 1.1, spGap: 0.8, spT: 0.8, spArms: 1, spHub: 6, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1, spReach: 1.5,
   // twisted fins
   fiShape: 'lemon', fiStyle: 'twist', fiD: 70, fiH: 95, fiN: 16, fiTurns: 0.5, fiT: 0.8, fiDepth: 35, fiFoot: 10,
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
@@ -305,6 +305,7 @@ slider($('spiralSliders'), 'spHole', 'Hole mm', 1, 8, 0.5);
 const dropRow = slider($('spiralSliders'), 'spDrop', 'Drop a turn mm', 1, 20, 0.5);
 const holeRow = [...$('spiralSliders').children].find(r => r.textContent.startsWith('Hole'));
 slider($('pinSliders'), 'spTwist', 'Twist turns', 1, 3, 1);
+slider($('pinSliders'), 'spReach', 'Catch higher mm', 0, 5, 0.1);
 slider($('finSliders'), 'fiD', 'Across mm', 30, 140, 1);
 slider($('finSliders'), 'fiH', 'Height mm', 40, 220, 1);
 slider($('finSliders'), 'fiN', 'Fins', 3, 40, 1);
@@ -318,7 +319,7 @@ for (const f of FONTS) $('font').add(new Option(f, f));
 for (const id of ['words', 'invert', 'backTwo', 'stripes', 'flakeRaise', 'flakeTwo', 'burst', 'puffTwo', 'puffBoth', 'spTwo']) $(id).oninput = update;
 // On a rod the rings are thin and light, a few layers thick, so they turn easily; hung from the middle they are sturdier.
 $('spPin').oninput = () => { const rod = $('spPin').checked;
-  for (const [key, a, b] of [['spD', 100, 90], ['spW', 1.1, 3], ['spGap', 0.8, 1], ['spT', 0.4, 1.6], ['spHub', 6, 14], ['spArms', 1, 1]]) sliders[key](rod ? a : b);
+  for (const [key, a, b] of [['spD', 100, 90], ['spW', 1.1, 3], ['spGap', 0.8, 1], ['spT', 0.8, 0.8], ['spHub', 6, 14], ['spArms', 1, 1]]) sliders[key](rod ? a : b);
   update(); };
 for (const id of ['font', 'wordHow', 'branchStyle', 'tip', 'centre', 'rings']) $(id).onchange = update;
 const choose = (attr, key) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { p[key] = b.dataset[attr]; update(); }; };
@@ -1032,7 +1033,7 @@ function treeStar(res) {
 function rodSpiral(res) {
   const outline = spShape(p.spD / 2), open = p.spView === 'open';
   if (!outline) return {objects: [], problems: ['Choose a picture for the shape.'], colours: [[0.85, 0.15, 0.2]], note: ''};
-  const o = Spiral.build(outline, {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, open, loop: 'leaf'}, res);
+  const o = Spiral.build(outline, {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, reach: p.spReach, open, loop: 'leaf'}, res);
   const name = p.spShape === 'round' ? 'Spiral' : p.spShape === 'picture' ? 'Picture spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase();
   return {objects: [{name, parts: [{name, sheets: [o.body]}]}, {name: 'Twisting rod', parts: [{name: 'Rod', sheets: o.rod}]}],
     look: open ? [{name, parts: [{name, sheets: [o.look.body]}, {name: 'Rod', sheets: o.look.rod}]}] : null, problems: o.problems, colours: [[0.85, 0.15, 0.2], [0.95, 0.8, 0.3]],
@@ -1155,7 +1156,7 @@ let shownKind = '';
 function update() {
   // Settings kept from before the rod was the default still have the old spiral's thick rings: start the rod's instead.
   if ($('spPin').checked && p.spW === 3 && p.spGap === 1 && p.spT === 1.6 && p.spHub === 14)
-    for (const [key, v] of [['spD', 100], ['spW', 1.1], ['spGap', 0.8], ['spT', 0.4], ['spHub', 6]]) sliders[key](v);
+    for (const [key, v] of [['spD', 100], ['spW', 1.1], ['spGap', 0.8], ['spT', 0.8], ['spHub', 6]]) sliders[key](v);
   // Flat things are seen from above, hanger up; baubles from the side.
   // A spiral as printed is seen from above; hung from its middle from a little above; on its rod from the side.
   const look = p.kind + (p.kind === 'spiral' ? (p.spView === 'flat' ? 'flat' : $('spPin').checked ? 'rod' : 'hung') : '');

@@ -33,7 +33,9 @@ const Spiral = (() => {
   const ROD = {bar: 1.1, tall: 1.9, leg: 1.4, tip: 0.8, hookZ: 1.0, hole: 1.8, tabHole: 3, spine: 1.2};
   const clamp = v => Math.max(0, Math.min(255, v));
 
-  // outline: [[x, y], …] in mm, or a picture's shape from pictureShape(). o: {ring, gap, thick, hub (across), twist (whole turns), open, loop: 'leaf' or {ro, ri}}.
+  // outline: [[x, y], …] in mm, or a picture's shape from pictureShape(). o: {ring, gap, thick, hub (across), twist (whole turns), open, loop: 'leaf' or {ro, ri},
+  // reach: how far past the top of the tab's hole the rod's catch sits (mm), so hooking it stretches the rings and they
+  // stay taut}.
   // Gives {body, rod, look, problems, rings, size: [w, h]}: body is the rings' sheet, rod the rod's sheets as it
   // prints, look the sheets as it hangs (twisted, the rod in place), with the top up the z axis.
   function build(outline, o, res) {
@@ -88,14 +90,19 @@ const Spiral = (() => {
     // The rod as it prints, lying flat along y: a thin bar on edge, a J hook at its foot for the middle, the same catch
     // higher up for the tab, and a loop at the top. The hooks are lower than the bar, so they pass through the holes.
     const {bar: b, tall: h, leg, tip, hookZ} = ROD, D = ty0 - cy;
-    const loop = o.loop === 'leaf' ? {ro: 6, ri: 3.3} : o.loop, yl = D + 3 + (o.loop === 'leaf' ? 1 : loop.ri);
-    const hook = y => [Lamp.box(b / 2 - 0.1, b / 2 + leg, y, y + 1, 0, hookZ), Lamp.box(b / 2 + leg - 0.05, b / 2 + leg + tip, y, y + 2.2, 0, hookZ)];
+    const loop = o.loop === 'leaf' ? {ro: 6, ri: 3.3} : o.loop, yl = D + ROD.tabHole / 2 + (o.reach ?? 1.5) + 3 + (o.loop === 'leaf' ? 1 : loop.ri);
+    // A hook: a leg out through the hole, its tip turned along the rod, down at the foot (the rings pull the middle up
+    // against it) and up at the catch (they pull the tab down onto it).
+    const hook = (y, down) => [Lamp.box(b / 2 - 0.1, b / 2 + leg, y, y + 1, 0, hookZ),
+      Lamp.box(b / 2 + leg - 0.05, b / 2 + leg + tip, down ? y - 1.2 : y, down ? y + 1 : y + 2.2, 0, hookZ)];
+    // The catch's leg sits against the top of the tab's hole, and reach beyond it.
+    const yc = D + ROD.tabHole / 2 - 0.5 + (o.reach ?? 1.5);  // the foot's leg is 0.5 below the middle's centre
     const end = () => o.loop === 'leaf'
       ? Lamp.sheet(96, 2, true, (i, j, front) => { const a = 2 * Math.PI * i / 96, s = j ? 1 : 0.55;
           return [2.3 * s * Math.sin(a) * (1 - 0.35 * Math.cos(a)), yl + 6 + 6 * s * -Math.cos(a), front ? h : 0]; })
       : Lamp.sheet(72, 2, true, (i, j, front) => { const a = 2 * Math.PI * i / 72, r = j ? loop.ro : loop.ri;
           return [r * Math.cos(a), yl + loop.ri + r * Math.sin(a) - 0.3, front ? h : 0]; });
-    const rodAt = map => [Lamp.box(-b / 2, b / 2, 0, yl + 0.6, 0, h), ...hook(0), ...hook(D - 0.5), end()]
+    const rodAt = map => [Lamp.box(-b / 2, b / 2, 0, yl + 0.6, 0, h), ...hook(0, true), ...hook(yc), end()]
       .map(sh => { const pos = sh.pos; for (let q = 0; q < pos.length; q += 3) { const v = map(pos[q], pos[q + 1], pos[q + 2]); pos[q] = v[0]; pos[q + 1] = v[1]; pos[q + 2] = v[2]; } return sh; });
     const rod = rodAt((x, y, z) => [x, y, z]);
 
@@ -113,10 +120,10 @@ const Spiral = (() => {
       look = {body: {...body, pos}, rod: rodAt((x, y, z) => [cx + z - hookZ / 2, -(x - b / 2 - 0.15), cy + y - 0.5])};
     }
     if (hubR < 2.2) problems.push('The middle is too small for the hook: make it bigger.');
-    if (o.thick > 1) problems.push('Thick rings are stiff to twist: under 0.6 mm turns easily.');
+    if (o.thick > 1.2) problems.push('Thick rings are stiff to twist: 0.8 mm or thinner turns easily.');
     if (o.gap < 0.6) problems.push('A gap under 0.6 mm may close up as it prints, joining the rings: make it wider.');
     if (hubR < o.hub / 2 - 0.1) problems.push('The middle is as big as the shape allows: make it smaller or the rings narrower.');
-    return {body, rod, look, problems, rings: Math.max(0, Math.round((dmax - hubR) / pitch)), size: [x1 - x0, y1 - y0], rodLength: yl + (o.loop === 'leaf' ? 12 : 2 * loop.ri)};
+    return {body, rod, look, problems, holes: {middle: [cx, cy], tab: [cx, ty0]}, rings: Math.max(0, Math.round((dmax - hubR) / pitch)), size: [x1 - x0, y1 - y0], rodLength: yl + (o.loop === 'leaf' ? 12 : 2 * loop.ri)};
   }
 
   const polygonShape = pts => { const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
