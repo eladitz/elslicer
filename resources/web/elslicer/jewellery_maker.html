@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Earrings and Pendants</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 340px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  input[type=text], select { width: 100%; }
+  .field { margin: 6px 0; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Earrings and Pendants</h1>
+  <p class="sub" style="margin-bottom:8px">Light jewellery that prints flat with no supports, in one or two colours, with a loop for an ear hook, a jump ring or a chain.</p>
+  <div class="seg" id="modes">
+    <button data-mode="earring" title="A pair, with a small loop for a jump ring or an ear hook">Earrings</button>
+    <button data-mode="pendant" title="One piece with a bigger loop for a chain or cord">Pendant</button>
+  </div>
+  <h3>Style</h3>
+  <div class="grid" id="styles">
+    <button data-style="hoops">Broken hoops<small>overlapping rings</small></button>
+    <button data-style="lattice">Lattice drop<small>organic cells</small></button>
+    <button data-style="arch">Rainbow arch<small>boho bands</small></button>
+    <button data-style="ginkgo">Ginkgo leaf<small>veined fan</small></button>
+    <button data-style="flower">Flower<small>petals, a centre</small></button>
+    <button data-style="bow">Bow<small>loops and tails</small></button>
+    <button data-style="moon">Moon and star<small>celestial</small></button>
+    <button data-style="geo">Geometric<small>nested, turned</small></button>
+    <button data-style="name">Name<small>your words</small></button>
+  </div>
+
+  <div id="nameBox" class="hidden">
+    <div class="field"><input type="text" id="words" placeholder="A name or a word" value="Mia"></div>
+    <div class="field"><label for="font">Font</label><select id="font"></select></div>
+    <label class="check"><input type="checkbox" id="nameBar" checked> A bar under the letters, holding them together</label>
+  </div>
+  <div id="geoBox" class="hidden">
+    <div class="field"><label for="sides">Sides</label>
+      <select id="sides"><option value="3">Triangle</option><option value="4">Square</option><option value="5">Pentagon</option><option value="6" selected>Hexagon</option><option value="8">Octagon</option></select></div>
+  </div>
+  <div id="latticeBox" class="hidden">
+    <div class="row" style="display:flex;gap:8px;align-items:center;margin:6px 0"><button id="shuffle">New cells</button><span class="muted" style="font-size:12px">a different lattice each time</span></div>
+  </div>
+
+  <h3>Size</h3>
+  <div id="sizeSliders"></div>
+
+  <h3>Colour</h3>
+  <label class="check"><input type="checkbox" id="raised" checked> <span id="raisedLabel">Details raised a little</span></label>
+  <label class="check"><input type="checkbox" id="two"> <span id="twoLabel">Details in filament 2</span></label>
+
+  <h3>Loop</h3>
+  <div id="loopSliders"></div>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+  <label class="check" id="mirrorRow"><input type="checkbox" id="mirror" checked> The second earring mirrored, so the pair faces each other</label>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+const FONTS = ['Snell Roundhand', 'Brush Script MT', 'Bradley Hand', 'Georgia', 'Avenir Next', 'Futura', 'Didot', 'Copperplate', 'Marker Felt', 'Zapfino'];
+const p = {mode: 'earring', style: 'hoops', S: 40, T: 1.6, line: 1.6, count: 3, raise: 0.6, seed: 7,
+  hole: 1.6, loopW: 1.2, pairs: 1, copies: 1, res: 0.08};
+// What the count slider means in each style, and its range.
+const COUNT = {hoops: ['Rings', 2, 5], lattice: ['Cells', 6, 40], arch: ['Bands', 2, 8], ginkgo: ['Veins', 5, 25], flower: ['Petals', 4, 12],
+  bow: null, moon: null, geo: ['Rings', 2, 6], name: null};
+const COUNT_START = {hoops: 3, lattice: 16, arch: 5, ginkgo: 13, flower: 6, geo: 3};
+// What the details are in each style: raised, or in filament 2.
+const DETAIL = {hoops: 'The smallest ring', lattice: 'The frame', arch: 'Every other band', ginkgo: 'The veins', flower: 'The centre',
+  bow: 'The knot', moon: 'The star', geo: 'Every other ring', name: 'The bar'};
+
+const sliders = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(v); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; set(p[key]);
+  row.range = (lbl, lo, hi) => { row.querySelector('label').textContent = lbl; for (const e of [range, box]) { e.min = lo; e.max = hi; } };
+  return row;
+}
+slider($('sizeSliders'), 'S', 'Size mm', 12, 90, 0.5);
+const countRow = slider($('sizeSliders'), 'count', 'Rings', 2, 5, 1);
+slider($('sizeSliders'), 'line', 'Line width mm', 0.8, 4, 0.1);
+slider($('sizeSliders'), 'T', 'Thickness mm', 0.8, 4, 0.1);
+const raiseRow = slider($('sizeSliders'), 'raise', 'Raised by mm', 0.2, 2, 0.1);
+slider($('loopSliders'), 'hole', 'Hole mm', 0.8, 6, 0.1);
+slider($('loopSliders'), 'loopW', 'Loop wire mm', 0.8, 3, 0.1);
+const pairsRow = slider($('countSliders'), 'pairs', 'Pairs', 1, 6, 1);
+const copiesRow = slider($('countSliders'), 'copies', 'Copies', 1, 8, 1);
+slider($('countSliders'), 'res', 'Detail mm', 0.05, 0.25, 0.01);
+for (const f of FONTS) $('font').add(new Option(f, f));
+for (const id of ['words', 'nameBar', 'raised', 'two', 'mirror']) $(id).oninput = update;
+for (const id of ['font', 'sides']) $(id).onchange = update;
+for (const b of document.querySelectorAll('[data-style]')) b.onclick = () => {
+  p.style = b.dataset.style; if (COUNT_START[p.style]) sliders.count(COUNT_START[p.style]); update(); };
+// Earrings hang from a small loop for a jump ring; a pendant's loop takes a chain.
+for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => {
+  if (p.mode !== b.dataset.mode) { p.mode = b.dataset.mode; sliders.hole(p.mode === 'pendant' ? 3 : 1.6); sliders.loopW(p.mode === 'pendant' ? 1.6 : 1.2); }
+  update(); };
+$('shuffle').onclick = () => { p.seed = Math.floor(Math.random() * 1e6); update(); };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Each piece is a height field drawn at k pixels per mm, x right and y up, made into sheets whose outline follows the
+// drawing's anti-aliased edge rather than the grid's steps (as in the Ornaments maker).
+function canvasFor(k, x0, x1, y0, y1) {
+  const W = Math.ceil((x1 - x0) * k) + 2, H = Math.ceil((y1 - y0) * k) + 2, ox = -x0 * k + 1, oy = y1 * k + 1;
+  const make = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', {willReadFrequently: true});
+    g.setTransform(k, 0, 0, -k, ox, oy); g.fillStyle = g.strokeStyle = '#fff'; g.lineJoin = g.lineCap = 'round'; return [c, g]; };
+  return {W, H, ox, oy, k, make};
+}
+const rawAlpha = c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, out = new Uint8Array(c.width * c.height);
+  for (let n = 0; n < out.length; ++n) out[n] = d[4 * n + 3]; return out; };
+function fittedSheet(cv, lo, hi, raw) {
+  const {W, H, ox, oy, k} = cv, N = W * H, X = new Float32Array(N), Y = new Float32Array(N), Z0 = Float32Array.from(lo), Z1 = Float32Array.from(hi);
+  const full = n => hi[n] > lo[n];
+  for (let j = 0; j < H; ++j)
+    for (let i = 0; i < W; ++i) {
+      const n = j * W + i;
+      X[n] = (i - ox) / k; Y[n] = (oy - j) / k;
+      if (full(n)) continue;
+      let sx = 0, sy = 0, count = 0, z = -1;
+      for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const ii = i + di, jj = j + dj, m = jj * W + ii;
+        if (ii < 0 || ii >= W || jj < 0 || jj >= H || !full(m)) continue;
+        const f = raw[m] > raw[n] ? Math.max(0.05, Math.min(0.9, (127.5 - raw[n]) / (raw[m] - raw[n]))) : 0.5;
+        sx += di * f; sy += dj * f; ++count;
+        if (z < 0 || lo[m] < z) z = lo[m];
+      }
+      if (!count) continue;
+      X[n] += sx / count / k; Y[n] -= sy / count / k;
+      Z0[n] = Z1[n] = z;
+    }
+  return Lamp.sheet(W, H, false, (i, j, front) => { const n = j * W + i; return [X[n], Y[n], front ? Z1[n] : Z0[n]]; });
+}
+const poly = (g, pts) => { g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); };
+const polygon = (n, r, a0 = Math.PI / 2, cx = 0, cy = 0) => Array.from({length: n}, (_, i) => [cx + r * Math.cos(a0 + 2 * Math.PI * i / n), cy + r * Math.sin(a0 + 2 * Math.PI * i / n)]);
+function starPts(n, R, r, cx = 0, cy = 0) {
+  return Array.from({length: 2 * n}, (_, i) => { const a = Math.PI / 2 + Math.PI * i / n, rr = i % 2 ? r : R; return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)]; });
+}
+function random(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The styles. Each draws its body and its details (the part raised or in filament 2) in mm about the origin, S across
+// at most, and says where it hangs from: hx, the line it hangs on, or ends: hung from both ends (a name on a chain).
+// A pixel-level style gives cells(x, y, inside) to cut its body with instead of drawing it.
+const STYLES = {
+  hoops() {
+    const S = p.S, w = p.line, R = S / 2 - w / 2, n = p.count, rings = [{x: 0, y: 0, r: R, gap: -0.9}];
+    // Smaller rings inside the biggest, each touching it at a different angle, with a gap away from where they touch.
+    for (let i = 1; i < n; ++i) {
+      const r = R * (0.78 - 0.48 * (i - 1) / Math.max(1, n - 2)), a = -Math.PI / 2 + (i % 2 ? -1 : 1) * (0.5 + 0.35 * i);
+      rings.push({x: (R - r) * Math.cos(a), y: (R - r) * Math.sin(a), r, gap: a + Math.PI * (0.75 + 0.1 * i)});
+    }
+    const arc = (g, q) => { g.lineWidth = w; g.beginPath(); g.arc(q.x, q.y, q.r, q.gap + 0.45, q.gap + 2 * Math.PI - 0.45); g.stroke(); };
+    return {hx: 0, body: g => rings.forEach(q => arc(g, q)), detail: g => arc(g, rings[rings.length - 1])};
+  },
+  lattice() {
+    const S = p.S, w = p.line, R = S * 0.3, cy = -S / 2 + R, D = S - R, f = Math.asin(R / D);
+    const drop = g => { g.beginPath(); g.arc(0, cy, R, 0, 2 * Math.PI); g.fill(); g.beginPath(); poly(g, [[0, S / 2], [-R * Math.cos(f), cy + R * Math.sin(f)], [R * Math.cos(f), cy + R * Math.sin(f)]]); g.fill(); };
+    // Cells: seeds scattered in the drop, walls where a point is as near its second nearest seed as its nearest.
+    const rnd = random(p.seed), seeds = [];
+    for (let tries = 0; seeds.length < p.count && tries < 5000; ++tries) {
+      const x = (rnd() * 2 - 1) * R, y = -S / 2 + rnd() * S;
+      if (Math.hypot(x, y - cy) < R || (y > cy && Math.abs(x) < (S / 2 - y) * Math.tan(f))) seeds.push([x, y]);
+    }
+    const cells = (x, y) => {
+      let a = 0, da = Infinity, db = Infinity;
+      for (let i = 0; i < seeds.length; ++i) { const d = (x - seeds[i][0]) ** 2 + (y - seeds[i][1]) ** 2; if (d < da) { db = da; da = d; a = i; } else if (d < db) db = d; }
+      let wall = Infinity;
+      for (let i = 0; i < seeds.length; ++i) if (i !== a) {
+        const [ax, ay] = seeds[a], [bx, by] = seeds[i], L = Math.hypot(bx - ax, by - ay);
+        wall = Math.min(wall, (((x - bx) ** 2 + (y - by) ** 2) - ((x - ax) ** 2 + (y - ay) ** 2)) / (2 * L));
+      }
+      return wall - w / 2;   // > 0 inside a cell, so cut away
+    };
+    return {hx: 0, body: drop, cells, frame: w * 1.1, detailIsFrame: true};
+  },
+  arch() {
+    const R = p.S / 2, r0 = R * 0.28, n = p.count, step = (R - r0) / n, cy = -R / 2;
+    const band = (g, a, b) => { g.beginPath(); g.arc(0, cy, b, 0, Math.PI); g.arc(0, cy, a, Math.PI, 0, true); g.closePath(); g.fill(); };
+    return {hx: 0, body: g => band(g, r0, R), detail: g => { for (let i = 1; i < n; i += 2) band(g, r0 + i * step, r0 + (i + 1) * step); }};
+  },
+  ginkgo() {
+    // A fan hanging from its stem: two lobes with a notch between, a wavy rim, and veins spreading from the stem.
+    const S = p.S, w = p.line, stem = S * 0.22, ax = 0, ay = S / 2 - stem, Rf = S - stem, span = 1.15;
+    const rim = a => { const u = (a + Math.PI / 2) / span; return Rf * (1 + 0.025 * Math.sin(u * 30)) * (1 - 0.28 * Math.exp(-(u * u) * 60)); };
+    const fan = g => {
+      g.beginPath(); g.moveTo(ax, ay);
+      for (let i = 0; i <= 200; ++i) { const a = -Math.PI / 2 - span + 2 * span * i / 200, r = rim(a); g.lineTo(ax + r * Math.cos(a), ay + r * Math.sin(a)); }
+      g.closePath(); g.fill();
+      g.lineWidth = Math.max(w, 1.2); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, S / 2); g.stroke();
+    };
+    const veins = g => {
+      g.lineWidth = Math.max(0.8, w * 0.55);
+      for (let i = 0; i < p.count; ++i) { const a = -Math.PI / 2 - span * 0.92 + 2 * span * 0.92 * i / (p.count - 1), r = rim(a) * 0.9;
+        g.beginPath(); g.moveTo(ax, ay - S * 0.04); g.lineTo(ax + r * Math.cos(a), ay + r * Math.sin(a)); g.stroke(); }
+      g.lineWidth = Math.max(w, 1.2); g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, S / 2); g.stroke();
+    };
+    return {hx: 0, body: fan, detail: veins};
+  },
+  flower() {
+    const n = p.count, L = p.S / 2, c = p.S * 0.14, half = Math.min(L * 0.3, Math.PI * L / n * 0.55);
+    const petals = g => { for (let i = 0; i < n; ++i) { const a = Math.PI / 2 + 2 * Math.PI * i / n;
+      g.beginPath(); g.ellipse(L * 0.52 * Math.cos(a), L * 0.52 * Math.sin(a), L * 0.48, half, a, 0, 2 * Math.PI); g.fill(); }
+      g.beginPath(); g.arc(0, 0, c * 1.2, 0, 2 * Math.PI); g.fill(); };
+    return {hx: 0, body: petals, detail: g => { g.beginPath(); g.arc(0, 0, c, 0, 2 * Math.PI); g.fill(); }};
+  },
+  bow() {
+    const S = p.S, w = Math.max(p.line, 1.2), k = S / 2;
+    const knot = g => { g.beginPath(); g.roundRect(-k * 0.16, k * 0.02, k * 0.32, k * 0.36, k * 0.08); g.fill(); };
+    const body = g => {
+      for (const s of [-1, 1]) {
+        // A loop: a teardrop outline from the knot out to the side.
+        g.lineWidth = w * 1.3; g.beginPath(); g.moveTo(0, k * 0.2);
+        g.bezierCurveTo(s * k * 0.35, k * 0.95, s * k * 1.0, k * 0.65, s * k * 0.92, k * 0.25);
+        g.bezierCurveTo(s * k * 0.85, -k * 0.1, s * k * 0.3, k * 0.05, 0, k * 0.2); g.stroke();
+        // A tail: wider towards its notched end.
+        g.beginPath(); g.moveTo(-s * k * 0.08, k * 0.1); g.lineTo(s * k * 0.12, k * 0.12);
+        g.lineTo(s * k * 0.62, -k * 0.95); g.lineTo(s * k * 0.45, -k * 0.82); g.lineTo(s * k * 0.3, -k); g.closePath(); g.fill();
+      }
+      knot(g);
+    };
+    return {hx: 0, body, detail: knot};
+  },
+  moon() {
+    const R = p.S * 0.4, ix = R * 0.45, iy = R * 0.15, ir = R * 0.84;
+    // Where the two circles cross: the lower horn, where the star hangs.
+    const d = Math.hypot(ix, iy), a = (R * R - ir * ir + d * d) / (2 * d), h = Math.sqrt(Math.max(0, R * R - a * a));
+    const hx0 = a * ix / d + h * iy / d, hy0 = a * iy / d - h * ix / d, sr = R * 0.36;
+    const star = g => { g.beginPath(); poly(g, starPts(5, sr, sr * 0.45, hx0 + sr * 0.15, hy0 - sr * 0.1)); g.fill(); };
+    const body = g => {
+      g.save(); g.beginPath(); g.arc(0, 0, R, 0, 2 * Math.PI); g.fill();
+      g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(ix, iy, ir, 0, 2 * Math.PI); g.fill(); g.restore();
+      star(g);
+    };
+    return {hx: -R * 0.3, body, detail: star};
+  },
+  geo() {
+    const n = p.count, sides = +$('sides').value, w = p.line, R = p.S / 2 - w / 2, turn = Math.PI / sides;
+    const ring = (g, i) => { const r = R * (1 - 0.8 * i / n); g.lineWidth = w; g.beginPath(); poly(g, polygon(sides, r, Math.PI / 2 + (i % 2) * turn)); g.stroke(); };
+    return {hx: 0, body: g => { for (let i = 0; i < n; ++i) ring(g, i); g.lineWidth = w; g.beginPath(); g.moveTo(0, -R); g.lineTo(0, R); g.stroke(); },
+      detail: g => { for (let i = 1; i < n; i += 2) ring(g, i); }};
+  },
+  name() {
+    const text = $('words').value.trim() || 'Name', font = $('font').value, S = p.S, w = p.line;
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = `100px "${font}"`; const m = probe.measureText(text);
+    const size = S / Math.max(1e-6, m.width) * 100, asc = m.actualBoundingBoxAscent * size / 100, desc = m.actualBoundingBoxDescent * size / 100;
+    const words = g => { g.save(); g.scale(1, -1); g.font = `${size}px "${font}"`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      g.fillText(text, 0, 0); g.lineWidth = w * 0.5; g.strokeText(text, 0, 0); g.restore(); };
+    const barY = -Math.max(desc * 0.3, w * 0.5) - w, hasBar = $('nameBar').checked;
+    const bar = g => { if (!hasBar) return; g.beginPath(); g.roundRect(-S / 2 - w, barY, S + 2 * w, w * 1.5, w * 0.75); g.fill(); };
+    return {ends: true, endY: hasBar ? barY + w * 0.75 : asc * 0.4, body: g => { words(g); bar(g); }, detail: bar};
+  },
+};
+
+// The exact distance in from the outline, in mm (squared-distance envelopes by columns then rows).
+function distanceIn(raw, W, H, k) {
+  const big = 1e12, f = new Float64Array(W * H), L = Math.max(W, H), line = new Float64Array(L), out = new Float64Array(L), v = new Int32Array(L), z = new Float64Array(L + 1);
+  const pass = len => { let q = 0; v[0] = 0; z[0] = -big; z[1] = big;
+    for (let i = 1; i < len; ++i) { let s;
+      while ((s = ((line[i] + i * i) - (line[v[q]] + v[q] * v[q])) / (2 * i - 2 * v[q])) <= z[q]) --q;
+      v[++q] = i; z[q] = s; z[q + 1] = big; }
+    q = 0; for (let i = 0; i < len; ++i) { while (z[q + 1] < i) ++q; out[i] = (i - v[q]) ** 2 + line[v[q]]; } };
+  for (let n = 0; n < f.length; ++n) f[n] = raw[n] > 127 ? big : 0;
+  for (let i = 0; i < W; ++i) { for (let j = 0; j < H; ++j) line[j] = f[j * W + i]; pass(H); for (let j = 0; j < H; ++j) f[j * W + i] = out[j]; }
+  for (let j = 0; j < H; ++j) { for (let i = 0; i < W; ++i) line[i] = f[j * W + i]; pass(W); for (let i = 0; i < W; ++i) f[j * W + i] = out[i]; }
+  const d = new Float32Array(W * H);
+  for (let n = 0; n < d.length; ++n) d[n] = f[n] ? (Math.sqrt(f[n]) - 0.5) / k : 0;
+  return d;
+}
+
+// One piece: the style's body with its loop, cut to what holds together, and its details raised or in filament 2.
+function piece(res, mirror) {
+  const st = STYLES[p.style](), k = 1 / res, ri = p.hole / 2, ro = ri + p.loopW, problems = [];
+  const flip = g => { if (mirror && !st.ends) g.scale(-1, 1); };
+  // Where it is: drawn once coarsely to find its extent.
+  const big = p.S * 1.5, probe = canvasFor(1, -big, big, -big, big), [pc, pg] = probe.make();
+  pg.save(); flip(pg); st.body(pg); pg.restore();
+  const pr = rawAlpha(pc);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let n = 0; n < pr.length; ++n) if (pr[n] > 20) { const x = n % probe.W - probe.ox, y = probe.oy - Math.floor(n / probe.W); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const room = 2 * ro + 2;
+  const cv = canvasFor(k, x0 - (st.ends ? room : 2), x1 + (st.ends ? room : 2), y0 - 2, y1 + (st.ends ? 2 : room));
+  const layer = fn => { const [c, g] = cv.make(); if (fn) { g.save(); flip(g); fn(g); g.restore(); } return rawAlpha(c); };
+  let body = layer(st.body), detail = st.detail ? layer(st.detail) : new Uint8Array(cv.W * cv.H);
+  const N = cv.W * cv.H, X = n => (n % cv.W - cv.ox) / k, Y = n => (cv.oy - Math.floor(n / cv.W)) / k;
+  // A lattice: cells cut from the body, leaving a frame round the edge.
+  if (st.cells) {
+    const d = distanceIn(body, cv.W, cv.H, k);
+    detail = new Uint8Array(N);
+    for (let n = 0; n < N; ++n) {
+      if (body[n] <= 127) continue;
+      const frame = st.frame - d[n];
+      if (frame > 0) { detail[n] = Math.max(0, Math.min(255, 127.5 + frame * k * 255)); continue; }
+      const cut = st.cells(mirror ? -X(n) : X(n), Y(n));
+      body[n] = Math.min(body[n], Math.max(0, Math.min(255, 127.5 + Math.max(-cut, frame) * k * 255)));
+      detail[n] = Math.max(0, Math.min(255, 127.5 + frame * k * 255));
+    }
+  }
+  // The loops: one at the top of the line it hangs on, or one at each end.
+  const loops = [];
+  const solidAt = (x, y) => { const i = Math.round(cv.ox + x * k), j = Math.round(cv.oy - y * k); return i >= 0 && j >= 0 && i < cv.W && j < cv.H && body[j * cv.W + i] > 127; };
+  if (st.ends) {
+    // Hung from both ends: a loop on the outermost solid point along the bar (or the letters' middle) at each side.
+    for (const [s, from] of [[-1, x0 - 1], [1, x1 + 1]]) { let x = from; while (s * x > 0 && !solidAt(x, st.endY)) x -= s * res;
+      loops.push([x + s * (ri + p.loopW * 0.4), st.endY]); }
+  } else {
+    const hx = mirror ? -st.hx : st.hx;
+    let y = y1 + 1; while (y > y0 && !solidAt(hx, y)) y -= res;
+    loops.push([hx, y + ri + p.loopW * 0.4]);
+  }
+  const [lc, lg] = cv.make(), [hc, hg] = cv.make();
+  for (const [x, y] of loops) { lg.lineWidth = p.loopW; lg.beginPath(); lg.arc(x, y, ri + p.loopW / 2, 0, 2 * Math.PI); lg.stroke(); hg.beginPath(); hg.arc(x, y, ri, 0, 2 * Math.PI); hg.fill(); }
+  const ring = rawAlpha(lc), hole = rawAlpha(hc);
+  const all = new Uint8Array(N);
+  for (let n = 0; n < N; ++n) all[n] = Math.min(Math.max(body[n], ring[n]), 255 - hole[n]);
+  // Keep what holds on to the loops: anything the cuts leave loose would fall off.
+  const kept = new Uint8Array(N), stack = [];
+  for (const [x, y] of loops) { const n = Math.round(cv.oy - (y - ri - p.loopW / 2) * k) * cv.W + Math.round(cv.ox + x * k); if (all[n] > 127) { kept[n] = 1; stack.push(n); } }
+  while (stack.length) { const q = stack.pop(), i = q % cv.W;
+    for (const e of [i > 0 ? q - 1 : -1, i < cv.W - 1 ? q + 1 : -1, q - cv.W, q + cv.W]) if (e >= 0 && e < N && !kept[e] && all[e] > 127) { kept[e] = 1; stack.push(e); } }
+  let lost = 0, bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+  for (let n = 0; n < N; ++n) {
+    if (!kept[n] && all[n] > 127) { ++lost; all[n] = 127; }
+    if (kept[n]) { const x = X(n), y = Y(n); bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+  }
+  if (lost * res * res > 1) problems.push('Some bits don’t join the rest, so they are left out (like the dot of an i): wider lines join more.');
+  const raised = $('raised').checked ? p.raise : 0, two = $('two').checked;
+  const Z = new Float32Array(N), HB = new Float32Array(N), HD = new Float32Array(N), rawB = new Uint8Array(N), rawD = new Uint8Array(N);
+  for (let n = 0; n < N; ++n) {
+    if (all[n] <= 127) { rawB[n] = all[n]; continue; }
+    const isD = detail[n] > 127 && ring[n] <= 127, h = p.T + (isD ? raised : 0);
+    if (two && isD) HD[n] = h; else HB[n] = h;
+    rawD[n] = two ? Math.min(all[n], detail[n]) : 0; rawB[n] = two ? Math.min(all[n], 255 - rawD[n]) : all[n];
+  }
+  const parts = [{name: 'Body', sheets: [fittedSheet(cv, Z, HB, rawB)]}];
+  if (two && HD.some(v => v > 0)) parts.push({name: 'Details', extruder: 2, sheets: [fittedSheet(cv, Z, HD, rawD)]});
+  return {parts, problems, w: bx1 - bx0, h: by1 - by0};
+}
+
+const NAMES = {hoops: 'Broken hoops', lattice: 'Lattice drop', arch: 'Rainbow arch', ginkgo: 'Ginkgo leaf', flower: 'Flower', bow: 'Bow', moon: 'Moon and star', geo: 'Geometric', name: 'Name'};
+function build(res) {
+  const earrings = p.mode === 'earring', name = NAMES[p.style] + (earrings ? ' earring' : ' pendant');
+  const a = piece(res, false), objects = [];
+  let b = a;
+  if (earrings) b = $('mirror').checked && p.style !== 'name' ? piece(res, true) : a;
+  const n = earrings ? p.pairs : p.copies;
+  for (let i = 0; i < n; ++i) { objects.push({name, parts: a.parts}); if (earrings) objects.push({name, parts: b.parts}); }
+  const problems = [...a.problems];
+  if (p.line < 1.2 && p.T < 1.2) problems.push('Thin narrow lines snap easily: make them wider or the piece thicker.');
+  if (p.hole < 1.2) problems.push('A hole under 1.2 mm may close up as it prints.');
+  if (p.mode === 'earring' && p.S > 60) problems.push('Big earrings get heavy: keep them thin, or use a lattice.');
+  const weight = a.parts.reduce((s, q) => s + Lamp.thickness(q.sheets[0]).reduce((t, v) => t + v, 0), 0) * res * res * 1.24 / 1000;
+  return {objects, look: earrings ? objects.slice(0, 2) : objects.slice(0, 1), problems, colours: [[0.85, 0.72, 0.45], [0.75, 0.3, 0.35]],
+    note: `${f1(a.w)} × ${f1(a.h)} mm, ${f1(p.T + ($('raised').checked ? p.raise : 0))} mm thick, about ${f1(weight)} g each in PLA. ` +
+      (earrings ? 'Hang each on an ear hook with a jump ring through the loop.' : p.style === 'name' ? 'Thread the chain through both loops.' : 'Thread a chain or cord through the loop, or add a jump ring.') +
+      ' Prints flat with no supports; silk, matte or wood filament suits it.'};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+const viewer = new Lamp.Viewer($('canvas'));
+viewer.pitch = 1.2; viewer.yaw = -Math.PI / 2;
+let timer = 0;
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+const f1 = v => (Math.round(v * 10) / 10).toString();
+function update() {
+  on('mode', p.mode); on('style', p.style);
+  const c = COUNT[p.style];
+  countRow.classList.toggle('hidden', !c);
+  if (c) { countRow.range(c[0], c[1], c[2]); sliders.count(Math.max(c[1], Math.min(c[2], p.count))); }
+  $('nameBox').classList.toggle('hidden', p.style !== 'name');
+  $('geoBox').classList.toggle('hidden', p.style !== 'geo');
+  $('latticeBox').classList.toggle('hidden', p.style !== 'lattice');
+  $('raisedLabel').textContent = `${DETAIL[p.style]} raised`;
+  $('twoLabel').textContent = `${DETAIL[p.style]} in filament 2`;
+  raiseRow.classList.toggle('hidden', !$('raised').checked);
+  const earrings = p.mode === 'earring';
+  pairsRow.classList.toggle('hidden', !earrings); copiesRow.classList.toggle('hidden', earrings);
+  $('mirrorRow').classList.toggle('hidden', !earrings || p.style === 'name');
+  clearTimeout(timer);
+  timer = setTimeout(render, 120);
+}
+function render() {
+  let built;
+  try { built = build(Math.max(0.12, p.res)); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  const shown = [], gap = 6;
+  let x = 0;
+  for (const o of built.look) {
+    const sheets = o.parts.flatMap(q => q.sheets), [lo, hi] = Lamp.bounds(sheets);
+    o.parts.forEach((q, k) => shown.push({sheets: Lamp.moved(q.sheets, x - lo[0], 0, q.extruder ? 0.02 : 0), colour: built.colours[Math.min(k, built.colours.length - 1)]}));
+    x += hi[0] - lo[0] + gap;
+  }
+  viewer.show(shown, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(p.res), first = built.objects[0];
+  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
