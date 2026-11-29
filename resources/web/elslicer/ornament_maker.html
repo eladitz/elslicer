@@ -159,6 +159,8 @@
     <div id="spiralSliders"></div>
     <h3>Preview</h3>
     <div class="seg"><button data-spview="flat">As printed</button><button data-spview="open">Twisted open</button></div>
+    <label class="check"><input type="checkbox" id="spPin"> Twisted on a rod: thin rings joined down the middle, held twisted by a rod hooked into the middle and the top</label>
+    <div id="pinSliders"></div>
     <label class="check" id="spTwoRow"><input type="checkbox" id="spTwo"> Every other arm in filament 2</label>
     <p class="muted" style="font-size:12px">It prints flat in one piece, no supports. Thread the string through the hole in the middle and knot it underneath: hung by the middle, the rings drop into a cone, and turning the middle twists them. Silk or glitter filament suits it.</p>
   </div>
@@ -216,7 +218,7 @@ const p = {kind: 'flat',
   puff: 'deer', pH: 80, pT: 6, pRound: 8, pGroove: 0.8,
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
   // spiral
-  spShape: 'round', spD: 90, spW: 3, spGap: 1, spT: 1.6, spArms: 1, spHub: 14, spHole: 3, spDrop: 6, spView: 'open',
+  spShape: 'round', spD: 90, spW: 3, spGap: 1, spT: 1.6, spArms: 1, spHub: 14, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
   // twisted fins
   fiShape: 'lemon', fiStyle: 'twist', fiD: 70, fiH: 95, fiN: 16, fiTurns: 0.5, fiT: 0.8, fiDepth: 35, fiFoot: 10,
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
@@ -278,11 +280,13 @@ slider($('puffSliders'), 'pGroove', 'Lines deep mm', 0, 2, 0.1);
 slider($('spiralSliders'), 'spD', 'Size mm', 40, 200, 1);
 slider($('spiralSliders'), 'spW', 'Ring width mm', 1.2, 8, 0.1);
 slider($('spiralSliders'), 'spGap', 'Gap mm', 0.5, 3, 0.1);
-slider($('spiralSliders'), 'spT', 'Thickness mm', 0.8, 4, 0.1);
-slider($('spiralSliders'), 'spArms', 'Arms', 1, 4, 1);
+slider($('spiralSliders'), 'spT', 'Thickness mm', 0.3, 4, 0.01);
+const armsRow = slider($('spiralSliders'), 'spArms', 'Arms', 1, 4, 1);
 slider($('spiralSliders'), 'spHub', 'Middle mm', 6, 40, 0.5);
 slider($('spiralSliders'), 'spHole', 'Hole mm', 1, 8, 0.5);
 const dropRow = slider($('spiralSliders'), 'spDrop', 'Drop a turn mm', 1, 20, 0.5);
+const holeRow = [...$('spiralSliders').children].find(r => r.textContent.startsWith('Hole'));
+slider($('pinSliders'), 'spTwist', 'Twist turns', 1, 3, 1);
 slider($('finSliders'), 'fiD', 'Across mm', 30, 140, 1);
 slider($('finSliders'), 'fiH', 'Height mm', 40, 220, 1);
 slider($('finSliders'), 'fiN', 'Fins', 3, 40, 1);
@@ -294,6 +298,10 @@ slider($('countSliders'), 'copies', 'Copies', 1, 12, 1);
 slider($('countSliders'), 'res', 'Detail mm', 0.15, 0.5, 0.01);
 for (const f of FONTS) $('font').add(new Option(f, f));
 for (const id of ['words', 'invert', 'backTwo', 'stripes', 'flakeRaise', 'flakeTwo', 'burst', 'puffTwo', 'puffBoth', 'spTwo']) $(id).oninput = update;
+// On a rod the rings are thin and light, a few layers thick, so they turn easily; hung from the middle they are sturdier.
+$('spPin').oninput = () => { const rod = $('spPin').checked;
+  for (const [key, a, b] of [['spD', 100, 90], ['spW', 1.1, 3], ['spGap', 0.8, 1], ['spT', 0.4, 1.6], ['spHub', 6, 14], ['spArms', 1, 1]]) sliders[key](rod ? a : b);
+  update(); };
 for (const id of ['font', 'wordHow', 'branchStyle', 'tip', 'centre', 'rings']) $(id).onchange = update;
 const choose = (attr, key) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { p[key] = b.dataset[attr]; update(); }; };
 choose('kind', 'kind'); choose('shape', 'shape'); choose('scene', 'scene'); choose('pattern', 'pattern');
@@ -1036,10 +1044,16 @@ function exactDistanceIn(raw, W, H, k) {
   for (let n = 0; n < d.length; ++n) d[n] = f[n] ? (Math.sqrt(f[n]) - 0.5) / k : 0;
   return d;
 }
+// The rod for a spiral twisted on a rod, as measured on ornaments of this kind: bar 1.1 mm wide and 1.9 mm tall,
+// hooks 1 mm thick that reach 1.4 mm out (through the rings) and turn up 0.8 mm; a 1.8 mm hole in the middle, 3 mm in the tab.
+const ROD = {bar: 1.1, tall: 1.9, leg: 1.4, tip: 0.8, hookZ: 1.0, hole: 1.8, tabHole: 3, spine: 1.2};
 function spiralOrnament(res) {
+  // On a rod the rings are only about a millimetre wide: draw them finer.
+  if ($('spPin').checked) res = Math.min(res, 0.2);
   const {outline} = outlineOf(p.spShape, p.spD / 2), problems = [], k = 1 / res;
   const xs = outline.map(q => q[0]), ys = outline.map(q => q[1]);
-  const cv = canvasFor(k, Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1);
+  const pin = $('spPin').checked, tabH = pin ? 7 : 0;
+  const cv = canvasFor(k, Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1 + tabH);
   const [c, g] = cv.make(); g.beginPath(); poly(g, outline); g.fill();
   const raw = rawAlpha(c), N = cv.W * cv.H, d = exactDistanceIn(raw, cv.W, cv.H, k);
   // The middle: the deepest point inside, the one nearest the middle of the deepest ones when there are several.
@@ -1050,7 +1064,15 @@ function spiralOrnament(res) {
   let best = 1e18, cn = 0;
   for (let n = 0; n < N; ++n) if (d[n] >= dmax - 0.5) { const e = (n % cv.W - sx) ** 2 + (Math.floor(n / cv.W) - sy) ** 2; if (e < best) { best = e; cn = n; } }
   const cx = (cn % cv.W - cv.ox) / k, cy = (cv.oy - Math.floor(cn / cv.W)) / k;
-  const pitch = p.spW + p.spGap, m = p.spArms, hubR = Math.min(p.spHub / 2, dmax - pitch), holeR = p.spHole / 2;
+  const pitch = p.spW + p.spGap, m = pin ? 1 : p.spArms, hubR = Math.min(p.spHub / 2, dmax - pitch);
+  // The rod's other end plugs into a tab on the top edge, straight above the middle.
+  let tab = null;
+  if (pin) { const i = Math.round(cv.ox + cx * k); let j = 0; while (j < cv.H - 1 && raw[j * cv.W + i] < 128) ++j;
+    const top = (cv.oy - j) / k, hy = top + ROD.tabHole / 2 + 1.0, half = ROD.tabHole / 2 + 1.6;
+    const [tc, tg] = cv.make(); tg.beginPath(); tg.roundRect(cx - half, top - p.spW, 2 * half, hy - top + p.spW + half, 1.5); tg.fill();
+    tab = {raw: rawAlpha(tc), x: cx, y: hy}; }
+  // With the rod: a small square hole in the middle for its hook, a bigger one in the tab for its catch.
+  const sq = ROD.hole, holeR = pin ? sq / Math.SQRT2 : p.spHole / 2;
   const clamp = v => Math.max(0, Math.min(255, v));
   const parts = [], two = m > 1 && $('spTwo').checked, open = p.spView === 'open';
   const LO = [new Float32Array(N), new Float32Array(N)], HI = [new Float32Array(N), new Float32Array(N)], RAW = [new Uint8Array(N), new Uint8Array(N)];
@@ -1061,12 +1083,17 @@ function spiralOrnament(res) {
       // Twisted open, as it hangs: each turn out from the middle hangs a little lower.
       const z = -p.spDrop * Math.max(0, dmax - hubR - d[n]) / pitch;
       LZ[0][n] = HZ[0][n] = LZ[1][n] = HZ[1][n] = z;
-      if (!raw[n]) continue;
+      const inTab = tab && tab.raw[n] > raw[n];
+      if (!raw[n] && !inTab) continue;
       const x = (i - cv.ox) / k - cx, y = (cv.oy - j) / k - cy, r = Math.hypot(x, y);
-      const turn = d[n] / pitch + m * Math.atan2(y, x) / (2 * Math.PI), band = Math.floor(turn);
+      // On a rod the rings are closed, one inside the next, and a thin spine down the middle joins them all.
+      const turn = (pin ? Math.max(-0.5, (d[n] - p.spW - p.spGap / 2) / pitch) : d[n] / pitch + m * Math.atan2(y, x) / (2 * Math.PI)), band = Math.floor(turn);
       const hub = r < hubR || d[n] > dmax - pitch / 2;
       let cov = Math.min(raw[n], hub ? 255 : clamp(127.5 + (Math.abs(turn - Math.round(turn)) * pitch - p.spGap / 2) * k * 255));
-      cov = Math.min(cov, clamp(127.5 + (r - holeR) * k * 255));
+      if (pin) cov = Math.max(cov, Math.min(raw[n], clamp(127.5 + (ROD.spine / 2 - Math.abs(x)) * k * 255)));
+      cov = Math.min(cov, clamp(127.5 + ((pin ? Math.max(Math.abs(x), Math.abs(y)) - sq / 2 : r - holeR)) * k * 255));
+      if (tab) { const tx = x + cx - tab.x, ty = y + cy - tab.y;
+        cov = Math.max(cov, tab.raw[n]); cov = Math.min(cov, clamp(127.5 + (Math.max(Math.abs(tx), Math.abs(ty)) - ROD.tabHole / 2) * k * 255)); }
       const a = two && !hub && ((band % m) + m) % m % 2 ? 1 : 0;
       RAW[a][n] = cov;
       if (cov > 127) HI[a][n] = p.spT;
@@ -1083,13 +1110,38 @@ function spiralOrnament(res) {
   const make = (lo, hi) => { const out = [{name, sheets: [fittedSheet(cv, lo[0], hi[0], RAW[0])]}];
     if (two) out.push({name: 'Other arms', extruder: 2, sheets: [fittedSheet(cv, lo[1], hi[1], RAW[1])]}); return out; };
   const objects = [{name, parts: make(LO, HI)}];
+  let look = open ? [{name, parts: make(LZ, HZ)}] : null;
+  if (pin) {
+    // The rod as it prints, lying flat along y: a thin bar on edge, a J hook at its foot for the middle, the same catch
+    // higher up for the tab, and a leaf-shaped loop at the top for the string. The hooks are lower than the bar, so
+    // they pass through the holes.
+    const {bar: b, tall: h, leg, tip, hookZ} = ROD, D = tab.y - cy, yl = D + 4;
+    const hook = y0 => [Lamp.box(b / 2 - 0.1, b / 2 + leg, y0, y0 + 1, 0, hookZ), Lamp.box(b / 2 + leg - 0.05, b / 2 + leg + tip, y0, y0 + 2.2, 0, hookZ)];
+    const leaf = () => Lamp.sheet(96, 2, true, (i, j, front) => { const a = 2 * Math.PI * i / 96, s = j ? 1 : 0.55,
+      x = 2.3 * s * Math.sin(a) * (1 - 0.35 * Math.cos(a)), y = yl + 6 + 6 * s * -Math.cos(a); return [x, y, front ? h : 0]; });
+    const rod = map => [Lamp.box(-b / 2, b / 2, 0, yl + 0.6, 0, h), ...hook(0), ...hook(D - 0.5), leaf()]
+      .map(sh => { const pos = sh.pos; for (let q = 0; q < pos.length; q += 3) { const v = map(pos[q], pos[q + 1], pos[q + 2]); pos[q] = v[0]; pos[q + 1] = v[1]; pos[q + 2] = v[2]; } return sh; });
+    objects.push({name: 'Twisting rod', parts: [{name: 'Rod', sheets: rod((x, y, z) => [x, y, z])}]});
+    // As it hangs: the rings turned round the rod, the outer one not at all and the middle the full turns, so the
+    // rod's two posts line up again. Seen with the top up.
+    const n = p.spTwist, span = Math.max(1, Math.floor((dmax - hubR) / pitch) * pitch), ax = p.spT / 2;
+    const turned = (x, y, z) => { const i = Math.max(0, Math.min(cv.W - 1, Math.round(cv.ox + x * k))), j = Math.max(0, Math.min(cv.H - 1, Math.round(cv.oy - y * k)));
+      const t = Math.max(0, Math.min(1, Math.floor((d[j * cv.W + i] + p.spGap / 2) / pitch) * pitch / span)), th = 2 * Math.PI * n * t, dx = x - cx, dz = z - ax;
+      return [cx + dx * Math.cos(th) - dz * Math.sin(th), ax + dx * Math.sin(th) + dz * Math.cos(th), y]; };
+    const spun = q => ({...q, sheets: q.sheets.map(sh => { const pos = new Float32Array(sh.pos);
+      for (let e = 0; e < pos.length; e += 3) { const v = turned(pos[e], pos[e + 1], pos[e + 2]); pos[e] = v[0]; pos[e + 1] = v[1]; pos[e + 2] = v[2]; } return {...sh, pos}; })});
+    // The rod stands on edge in front of the rings, along the spine, its hooks through the holes.
+    if (open) look = [{name, parts: [...make(LO, HI).map(spun), {name: 'Rod', sheets: rod((x, y, z) => [cx + z - hookZ / 2, -(x - b / 2 - 0.15), cy + y - 0.5])}]}];
+    if (hubR < 2.2) problems.push('The middle is too small for the hook: make it bigger.');
+    if (p.spT > 1) problems.push('Thick rings are stiff to twist: under 0.6 mm turns easily.');
+  }
   const turns = Math.max(0, (dmax - hubR) / pitch);
   if (p.spGap < 0.8) problems.push('A gap under 0.8 mm may close up as it prints, joining the rings: make it wider.');
-  if (p.spW < 2 && p.spT < 1.6) problems.push('Thin narrow rings tear easily when twisted: make them wider or thicker.');
+  if (!pin && p.spW < 2 && p.spT < 1.6) problems.push('Thin narrow rings tear easily when twisted: make them wider or thicker.');
   if (hubR < p.spHub / 2 - 0.1) problems.push('The middle is as big as the shape allows: make it smaller or the rings narrower.');
-  if (holeR > hubR - 1.5) problems.push('The hole is nearly as big as the middle: make it smaller.');
-  return {objects, look: open ? [{name, parts: make(LZ, HZ)}] : null, problems, colours: [[0.85, 0.15, 0.2], [0.95, 0.8, 0.3]],
-    note: `${p.spD} mm across, ${p.spT} mm thick, about ${Math.round(turns)} rings of ${p.spW} mm${m > 1 ? `, ${m} arms wound together` : ''}. Prints flat in one piece with no supports.`};
+  if (!pin && holeR > hubR - 1.5) problems.push('The hole is nearly as big as the middle: make it smaller.');
+  return {objects, look, problems, colours: [[0.85, 0.15, 0.2], [0.95, 0.8, 0.3]],
+    note: `${p.spD} mm across, ${p.spT} mm thick, about ${Math.round(turns)} rings of ${p.spW} mm${m > 1 ? `, ${m} arms wound together` : ''}. Prints flat ${pin ? 'with its rod beside it' : 'in one piece'}, no supports.${pin ? ` Print it at 0.12–0.16 mm layers. Hook the rod's foot into the hole in the middle, turn the rod ${p.spTwist === 1 ? 'one full turn' : p.spTwist + ' full turns'} clockwise, then hook its catch into the tab on the top edge. Hang it by the rod's loop.` : ''}`};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1149,12 +1201,13 @@ const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${att
 let shownKind = '';
 function update() {
   // Flat things are seen from above, hanger up; baubles from the side.
-  if (p.kind !== shownKind) { shownKind = p.kind; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
+  const look = p.kind + (p.kind === 'spiral' && $('spPin').checked ? 'rod' : '');
+  if (look !== shownKind) { shownKind = look; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' || look === 'spiralrod' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
   on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); on('spview', p.spView); on('fishape', p.fiShape); on('fistyle', p.fiStyle);
   for (const k of ['flat', 'ball', 'flake', 'star', 'puff', 'spiral', 'fins']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
   $('pictureBox').classList.toggle('hidden', p.scene !== 'picture');
   $('hangerBox').classList.toggle('hidden', p.kind === 'star' || p.kind === 'spiral');
-  $('spTwoRow').classList.toggle('hidden', p.spArms < 2); dropRow.classList.toggle('hidden', p.spView !== 'open'); fiDepthRow.classList.toggle('hidden', p.fiStyle !== 'cross');
+  $('spTwoRow').classList.toggle('hidden', p.spArms < 2 || $('spPin').checked); dropRow.classList.toggle('hidden', p.spView !== 'open'); fiDepthRow.classList.toggle('hidden', p.fiStyle !== 'cross'); $('pinSliders').classList.toggle('hidden', !$('spPin').checked); holeRow.classList.toggle('hidden', $('spPin').checked); if ($('spPin').checked) dropRow.classList.add('hidden'); armsRow.classList.toggle('hidden', $('spPin').checked);
   longRow.classList.toggle('hidden', p.form === 'ball');
   for (const r of [depthRow, countRow, $('stripeRow')]) r.classList.toggle('hidden', p.pattern === 'plain' || p.pattern === 'litho');
   $('lithoBox').classList.toggle('hidden', p.pattern !== 'litho');
