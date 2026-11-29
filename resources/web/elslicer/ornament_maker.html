@@ -31,13 +31,14 @@
 <body>
 <div class="side">
   <h1>Ornaments</h1>
-  <p class="sub" style="margin-bottom:8px">Tree ornaments that print without supports: flat pictures, puffed baubles, snowflakes and a star for the top.</p>
+  <p class="sub" style="margin-bottom:8px">Tree ornaments that print without supports: flat pictures, puffed baubles, snowflakes, spirals that twist open and a star for the top.</p>
   <div class="grid two" id="kinds">
     <button data-kind="flat">Flat picture<small>layered scenes, yours too</small></button>
     <button data-kind="ball">Bauble<small>puffed, round or long</small></button>
     <button data-kind="flake">Snowflake<small>design your own</small></button>
     <button data-kind="star">Tree-top star<small>slips onto the tip</small></button>
     <button data-kind="puff">Puffed shape<small>deer, Santa, lantern</small></button>
+    <button data-kind="spiral">Spiral<small>prints flat, twists open</small></button>
   </div>
 
   <!-- Flat picture ornaments -->
@@ -147,6 +148,20 @@
     <p class="muted" style="font-size:12px">It prints as two halves, back down. Glue them back to back: the grooves in their backs make a socket that slides onto the tip of the tree.</p>
   </div>
 
+  <!-- Spiral ornaments -->
+  <div id="spiralBox">
+    <h3>Shape</h3>
+    <div class="grid" id="spShapes">
+      <button data-spshape="round">Round</button><button data-spshape="star">Star</button><button data-spshape="tree">Tree</button>
+      <button data-spshape="heart">Heart</button><button data-spshape="bell">Bell</button><button data-spshape="flake">Snowflake</button>
+    </div>
+    <div id="spiralSliders"></div>
+    <h3>Preview</h3>
+    <div class="seg"><button data-spview="flat">As printed</button><button data-spview="open">Twisted open</button></div>
+    <label class="check" id="spTwoRow"><input type="checkbox" id="spTwo"> Every other arm in filament 2</label>
+    <p class="muted" style="font-size:12px">It prints flat in one piece, no supports. Thread the string through the hole in the middle and knot it underneath: hung by the middle, the rings drop into a cone, and turning the middle twists them. Silk or glitter filament suits it.</p>
+  </div>
+
   <div id="hangerBox">
     <h3>Loop for the string</h3>
     <div id="hangerSliders"></div>
@@ -186,6 +201,8 @@ const p = {kind: 'flat',
   // puffed
   puff: 'deer', pH: 80, pT: 6, pRound: 8, pGroove: 0.8,
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
+  // spiral
+  spShape: 'round', spD: 90, spW: 3, spGap: 1, spT: 1.6, spArms: 1, spHub: 14, spHole: 3, spDrop: 6, spView: 'open',
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
 
 const sliders = {};
@@ -242,10 +259,18 @@ slider($('puffSliders'), 'pH', 'Height mm', 40, 160, 1);
 slider($('puffSliders'), 'pT', 'Half thickness mm', 2, 15, 0.5);
 slider($('puffSliders'), 'pRound', 'Roundness mm', 2, 20, 0.5);
 slider($('puffSliders'), 'pGroove', 'Lines deep mm', 0, 2, 0.1);
+slider($('spiralSliders'), 'spD', 'Size mm', 40, 200, 1);
+slider($('spiralSliders'), 'spW', 'Ring width mm', 1.2, 8, 0.1);
+slider($('spiralSliders'), 'spGap', 'Gap mm', 0.5, 3, 0.1);
+slider($('spiralSliders'), 'spT', 'Thickness mm', 0.8, 4, 0.1);
+slider($('spiralSliders'), 'spArms', 'Arms', 1, 4, 1);
+slider($('spiralSliders'), 'spHub', 'Middle mm', 6, 40, 0.5);
+slider($('spiralSliders'), 'spHole', 'Hole mm', 1, 8, 0.5);
+const dropRow = slider($('spiralSliders'), 'spDrop', 'Drop a turn mm', 1, 20, 0.5);
 slider($('countSliders'), 'copies', 'Copies', 1, 12, 1);
 slider($('countSliders'), 'res', 'Detail mm', 0.15, 0.5, 0.01);
 for (const f of FONTS) $('font').add(new Option(f, f));
-for (const id of ['words', 'invert', 'backTwo', 'stripes', 'flakeRaise', 'flakeTwo', 'burst', 'puffTwo', 'puffBoth']) $(id).oninput = update;
+for (const id of ['words', 'invert', 'backTwo', 'stripes', 'flakeRaise', 'flakeTwo', 'burst', 'puffTwo', 'puffBoth', 'spTwo']) $(id).oninput = update;
 for (const id of ['font', 'wordHow', 'branchStyle', 'tip', 'centre', 'rings']) $(id).onchange = update;
 const choose = (attr, key) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { p[key] = b.dataset[attr]; update(); }; };
 choose('kind', 'kind'); choose('shape', 'shape'); choose('scene', 'scene'); choose('pattern', 'pattern');
@@ -253,7 +278,7 @@ choose('kind', 'kind'); choose('shape', 'shape'); choose('scene', 'scene'); choo
 const FORM_SIZE = {ball: 70, drop: 60, onion: 60, finial: 45, icicle: 28, lantern: 60};
 for (const b of document.querySelectorAll('[data-form]')) b.onclick = () => { p.form = b.dataset.form; sliders.bD(FORM_SIZE[p.form]); sliders.bLong(100);
   p.print = ['finial', 'icicle'].includes(p.form) ? 'whole' : 'halves'; update(); };  // pointed ones already end in a point
-choose('print', 'print'); choose('starstyle', 'starStyle'); choose('puff', 'puff');
+choose('print', 'print'); choose('starstyle', 'starStyle'); choose('puff', 'puff'); choose('spshape', 'spShape'); choose('spview', 'spView');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Flat parts are height fields: pictures drawn at k pixels per mm, x right and y up, then turned into a sheet whose
@@ -306,15 +331,24 @@ function starPts(n, R, r, burst = false) {
 // ---------------------------------------------------------------------------------------------------------------
 // Flat picture ornaments: a whole back, a scene layer on it, and a front of the frame and the near silhouettes.
 function flatShape() {
-  const R = p.D / 2;
+  const R = p.D / 2, {outline, top} = outlineOf(p.shape, R);
+  // The hanger: a cap on a bauble, a loop on the rest, overlapping the top of the outline along the middle.
+  const cap = p.shape === 'bauble' ? {w: p.D * 0.28, h: p.D * 0.12} : null;
+  const topMid = Math.max(...outline.filter(q => Math.abs(q[0]) < R * 0.05).map(q => q[1]));
+  const lp = loopSize();
+  return {R, outline, top, cap, loop: {x: 0, y: (cap ? top + cap.h : topMid) + lp.ri + 0.3, ro: lp.ro, ri: lp.ri}};
+}
+// An outline of radius about R round the origin, and its highest point.
+function outlineOf(shape, R) {
   let outline, top;
-  if (p.shape === 'round' || p.shape === 'bauble') { outline = circlePts(R); top = R; }
-  else if (p.shape === 'star') { outline = starPts(5, R, R * 0.5); top = R; }
-  else if (p.shape === 'tree') {
+  if (shape === 'flake') { outline = starPts(6, R, R * 0.62); top = R; }
+  else if (shape === 'round' || shape === 'bauble') { outline = circlePts(R); top = R; }
+  else if (shape === 'star') { outline = starPts(5, R, R * 0.5); top = R; }
+  else if (shape === 'tree') {
     const w = R * 0.95, t = [[0, R], [w * 0.45, R * 0.42], [w * 0.28, R * 0.42], [w * 0.72, -R * 0.15], [w * 0.48, -R * 0.15], [w, -R * 0.72],
       [R * 0.16, -R * 0.72], [R * 0.16, -R], [-R * 0.16, -R], [-R * 0.16, -R * 0.72]];
     outline = [...t, ...t.slice(1, 6).reverse().map(([x, y]) => [-x, y])]; top = R;
-  } else if (p.shape === 'heart') {
+  } else if (shape === 'heart') {
     outline = Array.from({length: 200}, (_, i) => { const t = 2 * Math.PI * i / 200, x = 16 * Math.sin(t) ** 3, y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
       return [x * R / 17, (y + 2.5) * R / 17]; });
     top = Math.max(...outline.map(q => q[1]));
@@ -325,11 +359,7 @@ function flatShape() {
     outline = [...pts.slice().reverse(), ...cap.sort((a, b) => b[0] - a[0]), ...pts.map(([x, y]) => [-x, y])];
     top = R * 1.17;
   }
-  // The hanger: a cap on a bauble, a loop on the rest, overlapping the top of the outline along the middle.
-  const cap = p.shape === 'bauble' ? {w: p.D * 0.28, h: p.D * 0.12} : null;
-  const topMid = Math.max(...outline.filter(q => Math.abs(q[0]) < R * 0.05).map(q => q[1]));
-  const lp = loopSize();
-  return {R, outline, top, cap, loop: {x: 0, y: (cap ? top + cap.h : topMid) + lp.ri + 0.3, ro: lp.ro, ri: lp.ri}};
+  return {outline, top};
 }
 
 // Silhouettes, each standing on yb and h tall.
@@ -962,17 +992,96 @@ function treeStar(res) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Spiral ornaments: the shape cut by a spiral gap from its edge to a solid middle, so it is one long strip (or a few,
+// with more arms) wound round the middle. Each turn follows the shape's own outline: a point's turn number is its
+// distance in from the edge over the ring pitch plus how far round the middle it is, and the gap is where that number
+// is whole. So the rings keep their width round a star's points and a tree's branches, and never come apart.
+// The exact distance in from the outline, in mm (Felzenszwalb's squared-distance envelopes, by columns then rows),
+// so the rings come out round where the chamfer distance would make them octagons.
+function exactDistanceIn(raw, W, H, k) {
+  const big = 1e12, f = new Float64Array(W * H), line = new Float64Array(Math.max(W, H)), out = new Float64Array(Math.max(W, H));
+  const v = new Int32Array(Math.max(W, H)), z = new Float64Array(Math.max(W, H) + 1);
+  const pass = len => { let q = 0; v[0] = 0; z[0] = -big; z[1] = big;
+    for (let i = 1; i < len; ++i) { let s;
+      while ((s = ((line[i] + i * i) - (line[v[q]] + v[q] * v[q])) / (2 * i - 2 * v[q])) <= z[q]) --q;
+      v[++q] = i; z[q] = s; z[q + 1] = big; }
+    q = 0; for (let i = 0; i < len; ++i) { while (z[q + 1] < i) ++q; out[i] = (i - v[q]) ** 2 + line[v[q]]; } };
+  for (let n = 0; n < f.length; ++n) f[n] = raw[n] > 127 ? big : 0;
+  for (let i = 0; i < W; ++i) { for (let j = 0; j < H; ++j) line[j] = f[j * W + i]; pass(H); for (let j = 0; j < H; ++j) f[j * W + i] = out[j]; }
+  for (let j = 0; j < H; ++j) { for (let i = 0; i < W; ++i) line[i] = f[j * W + i]; pass(W); for (let i = 0; i < W; ++i) f[j * W + i] = out[i]; }
+  const d = new Float32Array(W * H);
+  for (let n = 0; n < d.length; ++n) d[n] = f[n] ? (Math.sqrt(f[n]) - 0.5) / k : 0;
+  return d;
+}
+function spiralOrnament(res) {
+  const {outline} = outlineOf(p.spShape, p.spD / 2), problems = [], k = 1 / res;
+  const xs = outline.map(q => q[0]), ys = outline.map(q => q[1]);
+  const cv = canvasFor(k, Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1);
+  const [c, g] = cv.make(); g.beginPath(); poly(g, outline); g.fill();
+  const raw = rawAlpha(c), N = cv.W * cv.H, d = exactDistanceIn(raw, cv.W, cv.H, k);
+  // The middle: the deepest point inside, the one nearest the middle of the deepest ones when there are several.
+  let dmax = 0; for (let n = 0; n < N; ++n) dmax = Math.max(dmax, d[n]);
+  let sx = 0, sy = 0, cnt = 0;
+  for (let n = 0; n < N; ++n) if (d[n] >= dmax - 0.5) { sx += n % cv.W; sy += Math.floor(n / cv.W); ++cnt; }
+  sx /= cnt; sy /= cnt;
+  let best = 1e18, cn = 0;
+  for (let n = 0; n < N; ++n) if (d[n] >= dmax - 0.5) { const e = (n % cv.W - sx) ** 2 + (Math.floor(n / cv.W) - sy) ** 2; if (e < best) { best = e; cn = n; } }
+  const cx = (cn % cv.W - cv.ox) / k, cy = (cv.oy - Math.floor(cn / cv.W)) / k;
+  const pitch = p.spW + p.spGap, m = p.spArms, hubR = Math.min(p.spHub / 2, dmax - pitch), holeR = p.spHole / 2;
+  const clamp = v => Math.max(0, Math.min(255, v));
+  const parts = [], two = m > 1 && $('spTwo').checked, open = p.spView === 'open';
+  const LO = [new Float32Array(N), new Float32Array(N)], HI = [new Float32Array(N), new Float32Array(N)], RAW = [new Uint8Array(N), new Uint8Array(N)];
+  const LZ = [new Float32Array(N), new Float32Array(N)], HZ = [new Float32Array(N), new Float32Array(N)];
+  for (let j = 0; j < cv.H; ++j)
+    for (let i = 0; i < cv.W; ++i) {
+      const n = j * cv.W + i;
+      // Twisted open, as it hangs: each turn out from the middle hangs a little lower.
+      const z = -p.spDrop * Math.max(0, dmax - hubR - d[n]) / pitch;
+      LZ[0][n] = HZ[0][n] = LZ[1][n] = HZ[1][n] = z;
+      if (!raw[n]) continue;
+      const x = (i - cv.ox) / k - cx, y = (cv.oy - j) / k - cy, r = Math.hypot(x, y);
+      const turn = d[n] / pitch + m * Math.atan2(y, x) / (2 * Math.PI), band = Math.floor(turn);
+      const hub = r < hubR || d[n] > dmax - pitch / 2;
+      let cov = Math.min(raw[n], hub ? 255 : clamp(127.5 + (Math.abs(turn - Math.round(turn)) * pitch - p.spGap / 2) * k * 255));
+      cov = Math.min(cov, clamp(127.5 + (r - holeR) * k * 255));
+      const a = two && !hub && ((band % m) + m) % m % 2 ? 1 : 0;
+      RAW[a][n] = cov;
+      if (cov > 127) HI[a][n] = p.spT;
+      if (cov > 127) HZ[a][n] = z + p.spT;
+    }
+  // Keep only what joins the middle: where the gap meets the edge it can cut off crumbs that would fall loose.
+  const solid = n => RAW[0][n] > 127 || RAW[1][n] > 127, kept = new Uint8Array(N);
+  const start = Math.round(cv.oy - cy * k) * cv.W + Math.round(cv.ox + (cx + (holeR + hubR) / 2) * k), stack = [start];
+  kept[start] = 1;
+  while (stack.length) { const q = stack.pop(), i = q % cv.W;
+    for (const e of [i > 0 ? q - 1 : -1, i < cv.W - 1 ? q + 1 : -1, q - cv.W, q + cv.W]) if (e >= 0 && e < N && !kept[e] && solid(e)) { kept[e] = 1; stack.push(e); } }
+  for (let n = 0; n < N; ++n) if (!kept[n]) for (const a of [0, 1]) { if (RAW[a][n] > 127) RAW[a][n] = 127; HI[a][n] = 0; HZ[a][n] = LZ[a][n]; }
+  const name = {round: 'Spiral', star: 'Spiral star', tree: 'Spiral tree', heart: 'Spiral heart', bell: 'Spiral bell', flake: 'Spiral snowflake'}[p.spShape];
+  const make = (lo, hi) => { const out = [{name, sheets: [fittedSheet(cv, lo[0], hi[0], RAW[0])]}];
+    if (two) out.push({name: 'Other arms', extruder: 2, sheets: [fittedSheet(cv, lo[1], hi[1], RAW[1])]}); return out; };
+  const objects = [{name, parts: make(LO, HI)}];
+  const turns = Math.max(0, (dmax - hubR) / pitch);
+  if (p.spGap < 0.8) problems.push('A gap under 0.8 mm may close up as it prints, joining the rings: make it wider.');
+  if (p.spW < 2 && p.spT < 1.6) problems.push('Thin narrow rings tear easily when twisted: make them wider or thicker.');
+  if (hubR < p.spHub / 2 - 0.1) problems.push('The middle is as big as the shape allows: make it smaller or the rings narrower.');
+  if (holeR > hubR - 1.5) problems.push('The hole is nearly as big as the middle: make it smaller.');
+  return {objects, look: open ? [{name, parts: make(LZ, HZ)}] : null, problems, colours: [[0.85, 0.15, 0.2], [0.95, 0.8, 0.3]],
+    note: `${p.spD} mm across, ${p.spT} mm thick, about ${Math.round(turns)} rings of ${p.spW} mm${m > 1 ? `, ${m} arms wound together` : ''}. Prints flat in one piece with no supports.`};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 const viewer = new Lamp.Viewer($('canvas'));
 let timer = 0;
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
 let shownKind = '';
 function update() {
   // Flat things are seen from above, hanger up; baubles from the side.
-  if (p.kind !== shownKind) { shownKind = p.kind; viewer.pitch = p.kind === 'ball' ? 0.25 : 1.2; viewer.yaw = p.kind === 'ball' ? -0.6 : -Math.PI / 2; }
-  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff);
-  for (const k of ['flat', 'ball', 'flake', 'star', 'puff']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
+  if (p.kind !== shownKind) { shownKind = p.kind; viewer.pitch = p.kind === 'ball' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' ? -0.6 : -Math.PI / 2; }
+  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); on('spview', p.spView);
+  for (const k of ['flat', 'ball', 'flake', 'star', 'puff', 'spiral']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
   $('pictureBox').classList.toggle('hidden', p.scene !== 'picture');
-  $('hangerBox').classList.toggle('hidden', p.kind === 'star');
+  $('hangerBox').classList.toggle('hidden', p.kind === 'star' || p.kind === 'spiral');
+  $('spTwoRow').classList.toggle('hidden', p.spArms < 2); dropRow.classList.toggle('hidden', p.spView !== 'open');
   longRow.classList.toggle('hidden', p.form === 'ball');
   for (const r of [depthRow, countRow, $('stripeRow')]) r.classList.toggle('hidden', p.pattern === 'plain' || p.pattern === 'litho');
   $('lithoBox').classList.toggle('hidden', p.pattern !== 'litho');
@@ -988,6 +1097,7 @@ function build(res) {
   if (p.kind === 'flake') { const o = snowflake(res); return {...o, objects: [{name: 'Snowflake', parts: o.parts}]}; }
   if (p.kind === 'ball') return bauble(res);
   if (p.kind === 'puff') return puffed(res);
+  if (p.kind === 'spiral') return spiralOrnament(res);
   return treeStar(res);
 }
 const f1 = v => (Math.round(v * 10) / 10).toString();
