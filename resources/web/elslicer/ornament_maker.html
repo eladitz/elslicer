@@ -31,7 +31,7 @@
 <body>
 <div class="side">
   <h1>Ornaments</h1>
-  <p class="sub" style="margin-bottom:8px">Tree ornaments that print without supports: flat pictures, puffed baubles, snowflakes, spirals that twist open and a star for the top.</p>
+  <p class="sub" style="margin-bottom:8px">Tree ornaments that print without supports: flat pictures, puffed baubles, snowflakes, spirals that twist open, twisted fins and a star for the top.</p>
   <div class="grid two" id="kinds">
     <button data-kind="flat">Flat picture<small>layered scenes, yours too</small></button>
     <button data-kind="ball">Bauble<small>puffed, round or long</small></button>
@@ -39,6 +39,7 @@
     <button data-kind="star">Tree-top star<small>slips onto the tip</small></button>
     <button data-kind="puff">Puffed shape<small>deer, Santa, lantern</small></button>
     <button data-kind="spiral">Spiral<small>prints flat, twists open</small></button>
+    <button data-kind="fins">Twisted fins<small>thin swirling blades</small></button>
   </div>
 
   <!-- Flat picture ornaments -->
@@ -162,6 +163,19 @@
     <p class="muted" style="font-size:12px">It prints flat in one piece, no supports. Thread the string through the hole in the middle and knot it underneath: hung by the middle, the rings drop into a cone, and turning the middle twists them. Silk or glitter filament suits it.</p>
   </div>
 
+  <!-- Twisted fins -->
+  <div id="finsBox">
+    <h3>Shape</h3>
+    <div class="grid" id="fiShapes">
+      <button data-fishape="lemon">Lemon</button><button data-fishape="drop">Drop</button><button data-fishape="onion">Onion</button>
+      <button data-fishape="ball">Ball</button><button data-fishape="diamond">Diamond</button><button data-fishape="finial">Finial</button>
+    </div>
+    <h3>Fins</h3>
+    <div class="seg"><button data-fistyle="twist">Twisted one way</button><button data-fistyle="cross">Crossed both ways</button></div>
+    <div id="finSliders"></div>
+    <p class="muted" style="font-size:12px">Thin blades that swirl from the foot to the cap. It prints upright in one piece with no supports; set the wall loops so a fin is one or two lines. Silk, rainbow or gradient filament makes it shine.</p>
+  </div>
+
   <div id="hangerBox">
     <h3>Loop for the string</h3>
     <div id="hangerSliders"></div>
@@ -203,6 +217,8 @@ const p = {kind: 'flat',
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
   // spiral
   spShape: 'round', spD: 90, spW: 3, spGap: 1, spT: 1.6, spArms: 1, spHub: 14, spHole: 3, spDrop: 6, spView: 'open',
+  // twisted fins
+  fiShape: 'lemon', fiStyle: 'twist', fiD: 70, fiH: 95, fiN: 16, fiTurns: 0.5, fiT: 0.8, fiDepth: 35, fiFoot: 10,
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
 
 const sliders = {};
@@ -267,6 +283,13 @@ slider($('spiralSliders'), 'spArms', 'Arms', 1, 4, 1);
 slider($('spiralSliders'), 'spHub', 'Middle mm', 6, 40, 0.5);
 slider($('spiralSliders'), 'spHole', 'Hole mm', 1, 8, 0.5);
 const dropRow = slider($('spiralSliders'), 'spDrop', 'Drop a turn mm', 1, 20, 0.5);
+slider($('finSliders'), 'fiD', 'Across mm', 30, 140, 1);
+slider($('finSliders'), 'fiH', 'Height mm', 40, 220, 1);
+slider($('finSliders'), 'fiN', 'Fins', 3, 40, 1);
+slider($('finSliders'), 'fiTurns', 'Turns', 0, 1.5, 0.05);
+slider($('finSliders'), 'fiT', 'Fin mm', 0.4, 2, 0.05);
+const fiDepthRow = slider($('finSliders'), 'fiDepth', 'Fin depth %', 10, 100, 1);
+slider($('finSliders'), 'fiFoot', 'Foot mm', 4, 24, 0.5);
 slider($('countSliders'), 'copies', 'Copies', 1, 12, 1);
 slider($('countSliders'), 'res', 'Detail mm', 0.15, 0.5, 0.01);
 for (const f of FONTS) $('font').add(new Option(f, f));
@@ -278,7 +301,7 @@ choose('kind', 'kind'); choose('shape', 'shape'); choose('scene', 'scene'); choo
 const FORM_SIZE = {ball: 70, drop: 60, onion: 60, finial: 45, icicle: 28, lantern: 60};
 for (const b of document.querySelectorAll('[data-form]')) b.onclick = () => { p.form = b.dataset.form; sliders.bD(FORM_SIZE[p.form]); sliders.bLong(100);
   p.print = ['finial', 'icicle'].includes(p.form) ? 'whole' : 'halves'; update(); };  // pointed ones already end in a point
-choose('print', 'print'); choose('starstyle', 'starStyle'); choose('puff', 'puff'); choose('spshape', 'spShape'); choose('spview', 'spView');
+choose('print', 'print'); choose('starstyle', 'starStyle'); choose('puff', 'puff'); choose('spshape', 'spShape'); choose('spview', 'spView'); choose('fishape', 'fiShape'); choose('fistyle', 'fiStyle');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Flat parts are height fields: pictures drawn at k pixels per mm, x right and y up, then turned into a sheet whose
@@ -1070,18 +1093,68 @@ function spiralOrnament(res) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Twisted fins: thin blades standing round the axis, each turned a little more at every height, inside a turned
+// outline. Crossed, a second set turns the other way and the blades reach only part way in, so they make an open
+// lattice. Each blade's horizontal cut is a straight line out from the middle, so a blade is two points across.
+const FIN_SHAPES = {
+  lemon: u => Math.sin(Math.PI * u),
+  drop: u => Math.sin(Math.PI * Math.pow(u, 1.45)),
+  onion: u => Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.85),
+  ball: u => Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)),
+  diamond: u => 1 - Math.abs(2 * u - 1),
+  finial: u => { const a = Math.sin(Math.PI * Math.pow(u, 0.75)); return a * a * (1.2 - 0.2 * u); },
+};
+function finOrnament(res) {
+  const R = p.fiD / 2, H = p.fiH, problems = [], f = FIN_SHAPES[p.fiShape], cross = p.fiStyle === 'cross';
+  const rows = Math.max(80, Math.min(400, Math.ceil(H / Math.max(0.4, res * 1.5)))), dz = H / rows;
+  let peak = 0; const prof = [];
+  for (let j = 0; j <= rows; ++j) { prof.push(f(j / rows)); peak = Math.max(peak, prof[j]); }
+  const foot = Math.min(p.fiFoot / 2, R), capR = Math.max(3, Math.min(R * 0.14, 6)), capH = Math.max(4, H * 0.05);
+  // Underneath it may widen no faster than 45°, from the foot, so the blades never hang out over nothing.
+  const used = prof.map(v => R * v / peak);
+  used[0] = foot; for (let j = 1; j <= rows; ++j) used[j] = Math.min(Math.max(used[j], j * dz < 1.5 ? foot : 0), used[j - 1] + dz);
+  const t = p.fiT, n = p.fiN, depth = cross ? p.fiDepth / 100 : 1;
+  const blade = (k, dir) => Lamp.sheet(2, rows + 1, false, (i, j, front) => {
+    const ro = used[j] + 0.01, ri = depth >= 1 ? 0 : ro * (1 - depth), r = i ? ro : ri;
+    const a = 2 * Math.PI * (k / n + dir * p.fiTurns * j / rows), c = Math.cos(a), s = Math.sin(a), o = front ? t / 2 : -t / 2;
+    return [r * c - o * s, r * s + o * c, j * dz];
+  });
+  const cyl = (r, z0, z1, segs = 72) => Lamp.sheet(segs, 2, true, (i, j, front) => { const a = 2 * Math.PI * i / segs, rr = front ? r : 0; return [rr * Math.cos(a), rr * Math.sin(a), j ? z1 : z0]; });
+  const sheets = [];
+  for (let k = 0; k < n; ++k) { sheets.push(blade(k, 1)); if (cross) sheets.push(blade(k + 0.5, -1)); }
+  if (depth >= 1) sheets.push(cyl(Math.max(t, 1), 0, H));
+  sheets.push(cyl(foot, 0, Math.min(2, H * 0.03)));
+  sheets.push(cyl(capR, H - capH, H + 1.2));
+  const {ro, ri} = loopSize(), lt = Math.max(1.2, Math.min(p.loopW, capR * 2)), zc = H + 1.2 + ri - 0.2;
+  sheets.push(Lamp.sheet(72, 2, true, (i, j, front) => { const a = 2 * Math.PI * i / 72, r = j ? ro : ri; return [r * Math.cos(a), front ? lt / 2 : -lt / 2, zc + r * Math.sin(a)]; }));
+  // How far a blade's edge leans at its widest: each layer steps sideways by r times the turn per mm.
+  let lean = 0; for (let j = 0; j <= rows; ++j) lean = Math.max(lean, used[j] * 2 * Math.PI * p.fiTurns / H);
+  const leanDeg = Math.atan(lean) * 180 / Math.PI, top = zc + ro;
+  if (leanDeg > 60) problems.push(`The fins lean ${leanDeg.toFixed(0)}° at the widest part and may droop: fewer turns, or make it taller.`);
+  if (t < 0.6) problems.push('Fins under 0.6 mm are a single thin line: print slowly, and they will be fragile.');
+  const gapOut = 2 * Math.PI * R / (cross ? 2 * n : n) - t;
+  if (gapOut < 1) problems.push('The fins nearly touch at the widest part: fewer fins, or make it wider.');
+  if (cross && depth < 0.2) problems.push('Shallow crossed fins make a fragile lattice: deepen them a little.');
+  if (top > printer.height) problems.push(`It is ${top.toFixed(0)} mm tall, more than your printer's ${printer.height} mm.`);
+  if (foot < 3) problems.push('A small foot: use a brim, or it may tip over while it prints.');
+  const name = `Twisted fin ornament`;
+  return {objects: [{name, parts: [{name: 'Ornament', sheets}]}], problems, colours: [[0.78, 0.22, 0.62]],
+    note: `${(2 * Math.max(...used)).toFixed(0)} mm across, ${top.toFixed(0)} mm tall with the loop, ${cross ? 2 * n : n} fins of ${t} mm${cross ? ' crossing in a lattice' : ''}. Prints upright in one piece with no supports; the fins lean at most ${leanDeg.toFixed(0)}°.`};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 const viewer = new Lamp.Viewer($('canvas'));
 let timer = 0;
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
 let shownKind = '';
 function update() {
   // Flat things are seen from above, hanger up; baubles from the side.
-  if (p.kind !== shownKind) { shownKind = p.kind; viewer.pitch = p.kind === 'ball' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' ? -0.6 : -Math.PI / 2; }
-  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); on('spview', p.spView);
-  for (const k of ['flat', 'ball', 'flake', 'star', 'puff', 'spiral']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
+  if (p.kind !== shownKind) { shownKind = p.kind; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
+  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); on('spview', p.spView); on('fishape', p.fiShape); on('fistyle', p.fiStyle);
+  for (const k of ['flat', 'ball', 'flake', 'star', 'puff', 'spiral', 'fins']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
   $('pictureBox').classList.toggle('hidden', p.scene !== 'picture');
   $('hangerBox').classList.toggle('hidden', p.kind === 'star' || p.kind === 'spiral');
-  $('spTwoRow').classList.toggle('hidden', p.spArms < 2); dropRow.classList.toggle('hidden', p.spView !== 'open');
+  $('spTwoRow').classList.toggle('hidden', p.spArms < 2); dropRow.classList.toggle('hidden', p.spView !== 'open'); fiDepthRow.classList.toggle('hidden', p.fiStyle !== 'cross');
   longRow.classList.toggle('hidden', p.form === 'ball');
   for (const r of [depthRow, countRow, $('stripeRow')]) r.classList.toggle('hidden', p.pattern === 'plain' || p.pattern === 'litho');
   $('lithoBox').classList.toggle('hidden', p.pattern !== 'litho');
@@ -1098,6 +1171,7 @@ function build(res) {
   if (p.kind === 'ball') return bauble(res);
   if (p.kind === 'puff') return puffed(res);
   if (p.kind === 'spiral') return spiralOrnament(res);
+  if (p.kind === 'fins') return finOrnament(res);
   return treeStar(res);
 }
 const f1 = v => (Math.round(v * 10) / 10).toString();
