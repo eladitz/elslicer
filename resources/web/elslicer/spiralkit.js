@@ -33,14 +33,14 @@ const Spiral = (() => {
   const ROD = {bar: 1.1, tall: 1.9, leg: 1.4, tip: 0.8, hookZ: 1.0, hole: 1.8, tabHole: 3, spine: 1.2};
   const clamp = v => Math.max(0, Math.min(255, v));
 
-  // outline: [[x, y], …] in mm. o: {ring, gap, thick, hub (across), twist (whole turns), open, loop: 'leaf' or {ro, ri}}.
+  // outline: [[x, y], …] in mm, or a picture's shape from pictureShape(). o: {ring, gap, thick, hub (across), twist (whole turns), open, loop: 'leaf' or {ro, ri}}.
   // Gives {body, rod, look, problems, rings, size: [w, h]}: body is the rings' sheet, rod the rod's sheets as it
   // prints, look the sheets as it hangs (twisted, the rod in place), with the top up the z axis.
   function build(outline, o, res) {
     res = Math.min(res, 0.2);  // the rings are only about a millimetre wide
-    const k = 1 / res, problems = [], xs = outline.map(q => q[0]), ys = outline.map(q => q[1]);
-    const cv = canvasFor(k, Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 8);
-    const [c, g] = cv.make(); g.beginPath(); g.moveTo(...outline[0]); for (const q of outline.slice(1)) g.lineTo(...q); g.closePath(); g.fill();
+    const k = 1 / res, problems = [], shape = Array.isArray(outline) ? polygonShape(outline) : outline;
+    const cv = canvasFor(k, shape.x0 - 1, shape.x1 + 1, shape.y0 - 1, shape.y1 + 8);
+    const [c, g] = cv.make(); shape.draw(g);
     const raw = rawAlpha(c), N = cv.W * cv.H, d = exactDistanceIn(raw, cv.W, cv.H, k);
     // The middle: the deepest point inside, the one nearest the middle of the deepest ones when there are several.
     let dmax = 0; for (let n = 0; n < N; ++n) dmax = Math.max(dmax, d[n]);
@@ -119,6 +119,74 @@ const Spiral = (() => {
     return {body, rod, look, problems, rings: Math.max(0, Math.round((dmax - hubR) / pitch)), size: [x1 - x0, y1 - y0], rodLength: yl + (o.loop === 'leaf' ? 12 : 2 * loop.ri)};
   }
 
+  const polygonShape = pts => { const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+    return {x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys),
+      draw: g => { g.beginPath(); g.moveTo(...pts[0]); for (const q of pts.slice(1)) g.lineTo(...q); g.closePath(); g.fill(); }}; };
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // A picture as a shape: its subject as one solid silhouette, smoothed, with its holes filled, so the rings follow
+  // the outside of it. The subject is what is opaque in a picture with a clear background, otherwise what is darker
+  // than threshold (0 to 100; lighter with invert). smooth: how much to round it, in hundredths of its size.
+  const silhouettes = new WeakMap();
+  function silhouette(img, threshold, invert, smooth) {
+    const key = `${threshold}|${invert}|${smooth}`, kept = silhouettes.get(img);
+    if (kept && kept.key === key) return kept.mask;
+    const most = 500, sc = Math.min(1, most / Math.max(img.width, img.height)), W = Math.max(8, Math.round(img.width * sc)) + 4, H = Math.max(8, Math.round(img.height * sc)) + 4;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 2, 2, W - 4, H - 4);
+    const d = g.getImageData(0, 0, W, H).data, N = W * H;
+    let clear = 0; for (let n = 0; n < N; ++n) if (d[4 * n + 3] < 128) ++clear;
+    const byAlpha = clear > 0.05 * (W - 4) * (H - 4) + 4 * (W + H), t = threshold / 100 * 255;
+    let v = new Float32Array(N);
+    for (let n = 0; n < N; ++n) { const a = d[4 * n + 3], l = 0.3 * d[4 * n] + 0.59 * d[4 * n + 1] + 0.11 * d[4 * n + 2];
+      v[n] = byAlpha ? (a > 127 ? 1 : 0) : a > 127 && (invert ? l > t : l < t) ? 1 : 0; }
+    // Smooth: a few box blurs, then cut at half again.
+    const r = Math.round(smooth / 100 * Math.max(W, H));
+    if (r > 0) { const tmp = new Float32Array(N);
+      for (let pass = 0; pass < 3; ++pass) {
+        for (let j = 0; j < H; ++j) { let s = 0; for (let i = -r; i <= r; ++i) s += v[j * W + Math.max(0, Math.min(W - 1, i))];
+          for (let i = 0; i < W; ++i) { tmp[j * W + i] = s / (2 * r + 1); s += v[j * W + Math.min(W - 1, i + r + 1)] - v[j * W + Math.max(0, i - r)]; } }
+        for (let i = 0; i < W; ++i) { let s = 0; for (let j = -r; j <= r; ++j) s += tmp[Math.max(0, Math.min(H - 1, j)) * W + i];
+          for (let j = 0; j < H; ++j) { v[j * W + i] = s / (2 * r + 1); s += tmp[Math.min(H - 1, j + r + 1) * W + i] - tmp[Math.max(0, j - r) * W + i]; } } }
+      for (let n = 0; n < N; ++n) v[n] = v[n] > 0.5 ? 1 : 0; }
+    // The biggest piece only, with its holes filled: the background is what joins the border.
+    const label = new Int32Array(N).fill(-1), stack = [];
+    let biggest = -1, most2 = 0;
+    for (let n = 0; n < N; ++n) if (v[n] && label[n] < 0) {
+      let size = 0; label[n] = n; stack.push(n);
+      while (stack.length) { const q = stack.pop(), i = q % W; ++size;
+        for (const e of [i > 0 ? q - 1 : -1, i < W - 1 ? q + 1 : -1, q - W, q + W]) if (e >= 0 && e < N && v[e] && label[e] < 0) { label[e] = n; stack.push(e); } }
+      if (size > most2) { most2 = size; biggest = n; } }
+    if (biggest < 0) { silhouettes.set(img, {key, mask: null}); return null; }
+    const out = new Uint8Array(N);
+    for (let n = 0; n < N; ++n) out[n] = label[n] === biggest ? 1 : 0;
+    const outside = new Uint8Array(N);
+    for (let n = 0; n < N; ++n) { const i = n % W, j = Math.floor(n / W);
+      if ((i === 0 || j === 0 || i === W - 1 || j === H - 1) && !out[n]) { outside[n] = 1; stack.push(n); } }
+    while (stack.length) { const q = stack.pop(), i = q % W;
+      for (const e of [i > 0 ? q - 1 : -1, i < W - 1 ? q + 1 : -1, q - W, q + W]) if (e >= 0 && e < N && !out[e] && !outside[e]) { outside[e] = 1; stack.push(e); } }
+    // Cropped to the subject, white, its edge softened a pixel so the rings' outline is smooth.
+    let i0 = W, i1 = 0, j0 = H, j1 = 0;
+    for (let n = 0; n < N; ++n) if (!outside[n]) { const i = n % W, j = Math.floor(n / W); i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    const mw = i1 - i0 + 3, mh = j1 - j0 + 3, m = document.createElement('canvas'); m.width = mw; m.height = mh;
+    const mg = m.getContext('2d'), id = mg.createImageData(mw, mh);
+    for (let j = 0; j < mh; ++j) for (let i = 0; i < mw; ++i) {
+      let s = 0; for (let dj = -1; dj <= 1; ++dj) for (let di = -1; di <= 1; ++di) { const x = i0 - 1 + i + di, y = j0 - 1 + j + dj;
+        s += x >= 0 && y >= 0 && x < W && y < H && !outside[y * W + x] ? 1 : 0; }
+      const o = 4 * (j * mw + i); id.data[o] = id.data[o + 1] = id.data[o + 2] = 255; id.data[o + 3] = Math.round(255 * s / 9); }
+    mg.putImageData(id, 0, 0);
+    silhouettes.set(img, {key, mask: m});
+    return m;
+  }
+  // The picture's silhouette fitted in a square R from the middle each way, stretched to wide % across.
+  function pictureShape(img, R, {threshold = 50, invert = false, smooth = 2, wide = 100} = {}) {
+    const mask = silhouette(img, threshold, invert, smooth);
+    if (!mask) return null;
+    const s = 2 * R / Math.max(mask.width, mask.height), w = mask.width * s * wide / 100, h = mask.height * s;
+    return {x0: -w / 2, x1: w / 2, y0: -h / 2, y1: h / 2,
+      draw: g => { g.save(); g.translate(-w / 2, h / 2); g.scale(w / mask.width, -h / mask.height); g.drawImage(mask, 0, 0); g.restore(); }};
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   // Outlines, R the size's half, the top up and left and right alike, so the spine runs down the middle. points and
   // inner: how many points, petals or sides and how deep between them (a fraction), for the shapes that have them.
@@ -126,7 +194,7 @@ const Spiral = (() => {
     round: {name: 'Round'}, heart: {name: 'Heart'}, star: {name: 'Star', points: 5, inner: 0.5}, bell: {name: 'Bell'},
     tree: {name: 'Tree'}, flake: {name: 'Snowflake', points: 6, inner: 0.62}, flower: {name: 'Flower', points: 6, inner: 0.55},
     polygon: {name: 'Polygon', points: 6}, drop: {name: 'Drop'}, leaf: {name: 'Leaf'}, diamond: {name: 'Diamond'},
-    egg: {name: 'Egg'}, bauble: {name: 'Bauble'},
+    egg: {name: 'Egg'}, bauble: {name: 'Bauble'}, picture: {name: 'Your picture', picture: true},
   };
   const around = (n, f) => Array.from({length: n}, (_, i) => f(2 * Math.PI * i / n));
   const starPts = (n, R, r) => around(2 * n, a => { const q = Math.round(a / Math.PI * n) % 2 ? r : R; return [q * Math.sin(a), q * Math.cos(a)]; });
@@ -192,5 +260,15 @@ const Spiral = (() => {
       const w = depth / 2 * Math.cos(2 * Math.PI * n * i / M); return [q[0] + out * ty / l * w, q[1] - out * tx / l * w]; });
   }
 
-  return {ROD, build, SHAPES, MODS, hasPoints, hasInner, outline};
+  // The shape to cut: a picture's silhouette for 'picture' (null until there is a picture), an outline otherwise.
+  // pic: {img, threshold, invert, smooth}.
+  function shapeFor(shape, R, m = {}, pic = null) {
+    if (shape === 'picture') return pic && pic.img ? pictureShape(pic.img, R, {...pic, wide: m.wide ?? 100}) : null;
+    return outline(shape, R, m);
+  }
+  const isPicture = shape => shape === 'picture';
+
+  const shapeOf = x => Array.isArray(x) ? polygonShape(x) : x;
+
+  return {ROD, build, SHAPES, MODS, hasPoints, hasInner, isPicture, outline, shapeFor, shapeOf, pictureShape};
 })();

@@ -65,6 +65,12 @@
   <div id="spiralBox" class="hidden">
     <h3>Shape</h3>
     <div class="grid" id="spShapes"></div>
+    <div id="spPictureBox">
+      <div class="row" style="display:flex;gap:8px;align-items:center;margin:6px 0"><button id="spPick">Choose a picture…</button><span class="muted" id="spName" style="font-size:12px">None yet</span></div>
+      <div id="spPictureSliders"></div>
+      <label class="check"><input type="checkbox" id="spInvert"> The light parts are the shape</label>
+      <p class="muted" style="font-size:12px">A picture on a clear background (a PNG) gives its outline; a photo gives its dark parts. One clear shape works best; holes inside are filled, so the rings follow the outside.</p>
+    </div>
     <div id="spShapeSliders"></div>
     <h3>Rings</h3>
     <div id="spRingSliders"></div>
@@ -109,7 +115,7 @@ const FONTS = ['Snell Roundhand', 'Brush Script MT', 'Bradley Hand', 'Georgia', 
 const p = {mode: 'earring', style: 'hoops', S: 40, T: 1.6, line: 1.6, count: 3, raise: 0.6, seed: 7,
   hole: 1.6, loopW: 1.2, pairs: 1, copies: 1, res: 0.08,
   // spiral on a rod
-  spShape: 'heart', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 0.8, spW: 0.9, spGap: 0.7, spT: 0.4, spHub: 5, spTwist: 1, spView: 'open'};
+  spThresh: 50, spSmooth: 2, spShape: 'heart', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 0.8, spW: 0.9, spGap: 0.7, spT: 0.4, spHub: 5, spTwist: 1, spView: 'open'};
 // What the count slider means in each style, and its range.
 const COUNT = {hoops: ['Rings', 2, 5], lattice: ['Cells', 6, 40], arch: ['Bands', 2, 8], ginkgo: ['Veins', 5, 25], flower: ['Petals', 4, 12],
   bow: null, moon: null, geo: ['Rings', 2, 6], name: null, spiral: null};
@@ -147,6 +153,11 @@ slider($('spRingSliders'), 'spHub', 'Middle mm', 4, 16, 0.5);
 slider($('spRingSliders'), 'spTwist', 'Twist turns', 1, 3, 1);
 for (const b of document.querySelectorAll('[data-spshape]')) b.onclick = () => { const S = Spiral.SHAPES[p.spShape = b.dataset.spshape];
   if (S.points != null) sliders.spPoints(S.points); if (S.inner != null) sliders.spInner(Math.round(S.inner * 100)); update(); };
+slider($('spPictureSliders'), 'spThresh', 'Dark below %', 5, 95, 1);
+slider($('spPictureSliders'), 'spSmooth', 'Smooth %', 0, 8, 0.5);
+$('spInvert').oninput = update;
+let picture = null;
+$('spPick').onclick = () => post({cmd: 'pick_image'});
 for (const b of document.querySelectorAll('[data-spview]')) b.onclick = () => { p.spView = b.dataset.spview; update(); };
 const raiseRow = slider($('sizeSliders'), 'raise', 'Raised by mm', 0.2, 2, 0.1);
 slider($('loopSliders'), 'hole', 'Hole mm', 0.8, 6, 0.1);
@@ -410,9 +421,11 @@ const NAMES = {hoops: 'Broken hoops', lattice: 'Lattice drop', arch: 'Rainbow ar
 function spiralBuild(res) {
   const earrings = p.mode === 'earring', R = p.S / 2, open = p.spView === 'open';
   const mods = {points: p.spPoints, inner: p.spInner, wide: p.spWide, soft: p.spSoft, waves: p.spWaves, waveD: p.spWaveD};
-  const o = Spiral.build(Spiral.outline(p.spShape, R, mods), {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, open,
+  const shape = Spiral.shapeFor(p.spShape, R, mods, picture && {img: picture.img, threshold: p.spThresh, invert: $('spInvert').checked, smooth: p.spSmooth});
+  if (!shape) return {objects: [], look: [], problems: ['Choose a picture for the shape.'], colours: [[0.85, 0.72, 0.45]], note: ''};
+  const o = Spiral.build(shape, {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, open,
     loop: {ro: p.hole / 2 + p.loopW, ri: p.hole / 2}}, res);
-  const name = `Spiral ${Spiral.SHAPES[p.spShape].name.toLowerCase()} ${earrings ? 'earring' : 'pendant'}`, one = [{name, parts: [{name, sheets: [o.body]}]}, {name: 'Twisting rod', parts: [{name: 'Rod', sheets: o.rod}]}];
+  const name = `${p.spShape === 'picture' ? 'Picture spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase()} ${earrings ? 'earring' : 'pendant'}`, one = [{name, parts: [{name, sheets: [o.body]}]}, {name: 'Twisting rod', parts: [{name: 'Rod', sheets: o.rod}]}];
   const objects = [];
   for (let i = 0; i < (earrings ? 2 * p.pairs : p.copies); ++i) objects.push(...one);
   const hung = open ? {name, parts: [{name, sheets: [o.look.body]}, {name: 'Rod', sheets: o.look.rod}]} : null;
@@ -459,7 +472,8 @@ function update() {
   $('spiralBox').classList.toggle('hidden', !spiral);
   for (const r of [$('colourHead'), lineRow, thickRow, $('raised').parentElement, $('two').parentElement, $('mirrorRow')]) r.classList.toggle('hidden', spiral);
   on('spshape', p.spShape); on('spview', p.spView);
-  spMod.points.classList.toggle('hidden', !Spiral.hasPoints(p.spShape)); spMod.inner.classList.toggle('hidden', !Spiral.hasInner(p.spShape)); spMod.waveD.classList.toggle('hidden', !p.spWaves);
+  spMod.points.classList.toggle('hidden', !Spiral.hasPoints(p.spShape));
+  const pic = Spiral.isPicture(p.spShape); $('spPictureBox').classList.toggle('hidden', !pic); spMod.inner.classList.toggle('hidden', !Spiral.hasInner(p.spShape)); spMod.waveD.classList.toggle('hidden', !p.spWaves || pic); for (const key of ['soft', 'waves']) spMod[key].classList.toggle('hidden', pic);
   // Flat things are seen from above; a spiral on its rod from the side.
   const view = spiral && p.spView === 'open' ? 'side' : 'top';
   if (view !== shownView) { shownView = view; viewer.pitch = view === 'side' ? 0.15 : 1.2; viewer.yaw = view === 'side' ? -1.25 : -Math.PI / 2; }
@@ -488,15 +502,25 @@ function render() {
   $('problem').classList.toggle('hidden', !built.problems.length);
   $('facts').textContent = built.note;
 }
-window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+window.fromApp = message => {
+  if (message.type === 'printer') { printer = message; update(); }
+  else if (message.type === 'image') {
+    if (message.error || !message.data) { if (message.error) $('spName').textContent = message.error; return; }
+    const img = new Image();
+    img.onload = () => { picture = {img, name: message.name}; $('spName').textContent = message.name;
+      if (!message.restored) { p.style = 'spiral'; p.spShape = 'picture'; } update(); };
+    img.src = message.data;
+  }
+};
 $('cancel').onclick = () => post({cmd: 'close'});
 $('add').onclick = () => {
   const built = build(p.res), first = built.objects[0];
-  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+  if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
 };
 update();
 post({cmd: 'ready'});
 </script>
+<script>var MAKER_STATE_PICTURE = true;</script>
 <script src="maker_state.js"></script>
 </body>
 </html>

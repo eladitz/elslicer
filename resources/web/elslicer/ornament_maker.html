@@ -153,6 +153,12 @@
   <div id="spiralBox">
     <h3>Shape</h3>
     <div class="grid" id="spShapes"></div>
+    <div id="spPictureBox">
+      <div class="row" style="display:flex;gap:8px;align-items:center;margin:6px 0"><button id="spPick">Choose a picture…</button><span class="muted spName" style="font-size:12px">None yet</span></div>
+      <div id="spPictureSliders"></div>
+      <label class="check"><input type="checkbox" id="spInvert"> The light parts are the shape</label>
+      <p class="muted" style="font-size:12px">A picture on a clear background (a PNG) gives its outline; a photo gives its dark parts. Holes inside are filled, so the rings follow the outside.</p>
+    </div>
     <div id="spShapeSliders"></div>
     <div id="spiralSliders"></div>
     <h3>Preview</h3>
@@ -217,7 +223,7 @@ const p = {kind: 'flat',
   puff: 'deer', pH: 80, pT: 6, pRound: 8, pGroove: 0.8,
   lithoBand: 60, lithoRepeat: 1, lithoThin: 0.8, lithoThick: 3, lithoHole: 14,
   // spiral
-  spShape: 'round', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 1.5, spD: 100, spW: 1.1, spGap: 0.8, spT: 0.4, spArms: 1, spHub: 6, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
+  spThresh: 50, spSmooth: 2, spShape: 'round', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 1.5, spD: 100, spW: 1.1, spGap: 0.8, spT: 0.4, spArms: 1, spHub: 6, spHole: 3, spDrop: 6, spView: 'open', spTwist: 1,
   // twisted fins
   fiShape: 'lemon', fiStyle: 'twist', fiD: 70, fiH: 95, fiN: 16, fiTurns: 0.5, fiT: 0.8, fiDepth: 35, fiFoot: 10,
   loopD: 9, loopW: 2.4, copies: 1, res: 0.25};
@@ -286,6 +292,12 @@ const spMod = {};
 for (const [key, label, lo, hi, step] of Spiral.MODS) { const k = 'sp' + key[0].toUpperCase() + key.slice(1); spMod[key] = slider($('spShapeSliders'), k, label, lo, hi, step); }
 for (const b of document.querySelectorAll('[data-spshape]')) b.onclick = () => { const S = Spiral.SHAPES[p.spShape = b.dataset.spshape];
   if (S.points != null) sliders.spPoints(S.points); if (S.inner != null) sliders.spInner(Math.round(S.inner * 100)); update(); };
+slider($('spPictureSliders'), 'spThresh', 'Dark below %', 5, 95, 1);
+slider($('spPictureSliders'), 'spSmooth', 'Smooth %', 0, 8, 0.5);
+$('spInvert').oninput = update;
+$('spPick').onclick = () => post({cmd: 'pick_image'});
+// The spiral's shape in mm: the picture's silhouette, or an outline; null while the picture is missing.
+const spShape = R => Spiral.shapeFor(p.spShape, R, spMods(), picture && {img: picture.img, threshold: p.spThresh, invert: $('spInvert').checked, smooth: p.spSmooth});
 const spMods = () => ({points: p.spPoints, inner: p.spInner, wide: p.spWide, soft: p.spSoft, waves: p.spWaves, waveD: p.spWaveD});
 const armsRow = slider($('spiralSliders'), 'spArms', 'Arms', 1, 4, 1);
 slider($('spiralSliders'), 'spHub', 'Middle mm', 6, 40, 0.5);
@@ -1018,19 +1030,20 @@ function treeStar(res) {
 // The exact distance in from the outline comes from spiralkit.js, so the rings come out round where the chamfer
 // distance would make them octagons. Twisted on a rod, spiralkit.js makes it instead.
 function rodSpiral(res) {
-  const outline = Spiral.outline(p.spShape, p.spD / 2, spMods()), open = p.spView === 'open';
+  const outline = spShape(p.spD / 2), open = p.spView === 'open';
+  if (!outline) return {objects: [], problems: ['Choose a picture for the shape.'], colours: [[0.85, 0.15, 0.2]], note: ''};
   const o = Spiral.build(outline, {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, open, loop: 'leaf'}, res);
-  const name = p.spShape === 'round' ? 'Spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase();
+  const name = p.spShape === 'round' ? 'Spiral' : p.spShape === 'picture' ? 'Picture spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase();
   return {objects: [{name, parts: [{name, sheets: [o.body]}]}, {name: 'Twisting rod', parts: [{name: 'Rod', sheets: o.rod}]}],
     look: open ? [{name, parts: [{name, sheets: [o.look.body]}, {name: 'Rod', sheets: o.look.rod}]}] : null, problems: o.problems, colours: [[0.85, 0.15, 0.2], [0.95, 0.8, 0.3]],
     note: `${p.spD} mm across, ${p.spT} mm thick, about ${o.rings} rings of ${p.spW} mm. Prints flat with its rod beside it, no supports. Print it at 0.12–0.16 mm layers. Hook the rod's foot into the hole in the middle, turn the rod ${p.spTwist === 1 ? 'one full turn' : p.spTwist + ' full turns'} clockwise, then hook its catch into the tab on the top edge. Hang it by the rod's loop.`};
 }
 function spiralOrnament(res) {
   if ($('spPin').checked) return rodSpiral(res);
-  const outline = Spiral.outline(p.spShape, p.spD / 2, spMods()), problems = [], k = 1 / res;
-  const xs = outline.map(q => q[0]), ys = outline.map(q => q[1]);
-  const cv = canvasFor(k, Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1);
-  const [c, g] = cv.make(); g.beginPath(); poly(g, outline); g.fill();
+  const outline = spShape(p.spD / 2), problems = [], k = 1 / res;
+  if (!outline) return {objects: [], problems: ['Choose a picture for the shape.'], colours: [[0.85, 0.15, 0.2]], note: ''};
+  const shape = Spiral.shapeOf(outline), cv = canvasFor(k, shape.x0 - 1, shape.x1 + 1, shape.y0 - 1, shape.y1 + 1);
+  const [c, g] = cv.make(); shape.draw(g);
   const raw = rawAlpha(c), N = cv.W * cv.H, d = exactDistanceIn(raw, cv.W, cv.H, k);
   // The middle: the deepest point inside, the one nearest the middle of the deepest ones when there are several.
   let dmax = 0; for (let n = 0; n < N; ++n) dmax = Math.max(dmax, d[n]);
@@ -1070,7 +1083,7 @@ function spiralOrnament(res) {
   while (stack.length) { const q = stack.pop(), i = q % cv.W;
     for (const e of [i > 0 ? q - 1 : -1, i < cv.W - 1 ? q + 1 : -1, q - cv.W, q + cv.W]) if (e >= 0 && e < N && !kept[e] && solid(e)) { kept[e] = 1; stack.push(e); } }
   for (let n = 0; n < N; ++n) if (!kept[n]) for (const a of [0, 1]) { if (RAW[a][n] > 127) RAW[a][n] = 127; HI[a][n] = 0; HZ[a][n] = LZ[a][n]; }
-  const name = p.spShape === 'round' ? 'Spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase();
+  const name = p.spShape === 'round' ? 'Spiral' : p.spShape === 'picture' ? 'Picture spiral' : 'Spiral ' + Spiral.SHAPES[p.spShape].name.toLowerCase();
   const make = (lo, hi) => { const out = [{name, sheets: [fittedSheet(cv, lo[0], hi[0], RAW[0])]}];
     if (two) out.push({name: 'Other arms', extruder: 2, sheets: [fittedSheet(cv, lo[1], hi[1], RAW[1])]}); return out; };
   const objects = [{name, parts: make(LO, HI)}];
@@ -1144,9 +1157,12 @@ function update() {
   if ($('spPin').checked && p.spW === 3 && p.spGap === 1 && p.spT === 1.6 && p.spHub === 14)
     for (const [key, v] of [['spD', 100], ['spW', 1.1], ['spGap', 0.8], ['spT', 0.4], ['spHub', 6]]) sliders[key](v);
   // Flat things are seen from above, hanger up; baubles from the side.
-  const look = p.kind + (p.kind === 'spiral' && $('spPin').checked ? 'rod' : '');
-  if (look !== shownKind) { shownKind = look; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' || look === 'spiralrod' ? 0.25 : p.kind === 'spiral' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
-  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); spMod.points.classList.toggle('hidden', !Spiral.hasPoints(p.spShape)); spMod.inner.classList.toggle('hidden', !Spiral.hasInner(p.spShape)); spMod.waveD.classList.toggle('hidden', !p.spWaves); on('spview', p.spView); on('fishape', p.fiShape); on('fistyle', p.fiStyle);
+  // A spiral as printed is seen from above; hung from its middle from a little above; on its rod from the side.
+  const look = p.kind + (p.kind === 'spiral' ? (p.spView === 'flat' ? 'flat' : $('spPin').checked ? 'rod' : 'hung') : '');
+  if (look !== shownKind) { shownKind = look; viewer.pitch = p.kind === 'ball' || p.kind === 'fins' || look === 'spiralrod' ? 0.25 : look === 'spiralhung' ? 0.6 : 1.2; viewer.yaw = p.kind === 'ball' || p.kind === 'fins' ? -0.6 : -Math.PI / 2; }
+  on('kind', p.kind); on('shape', p.shape); on('scene', p.scene); on('form', p.form); on('pattern', p.pattern); on('print', p.print); on('starstyle', p.starStyle); on('puff', p.puff); on('spshape', p.spShape); spMod.points.classList.toggle('hidden', !Spiral.hasPoints(p.spShape));
+  const pic = Spiral.isPicture(p.spShape); $('spPictureBox').classList.toggle('hidden', !pic);
+  for (const key of ['soft', 'waves']) spMod[key].classList.toggle('hidden', pic); if (pic) spMod.waveD.classList.add('hidden'); spMod.inner.classList.toggle('hidden', !Spiral.hasInner(p.spShape)); spMod.waveD.classList.toggle('hidden', !p.spWaves); on('spview', p.spView); on('fishape', p.fiShape); on('fistyle', p.fiStyle);
   for (const k of ['flat', 'ball', 'flake', 'star', 'puff', 'spiral', 'fins']) $(k + 'Box').classList.toggle('hidden', p.kind !== k);
   $('pictureBox').classList.toggle('hidden', p.scene !== 'picture');
   $('hangerBox').classList.toggle('hidden', p.kind === 'star' || p.kind === 'spiral');
@@ -1194,8 +1210,8 @@ window.fromApp = message => {
     if (message.error || !message.data) { if (message.error) $('pictureName').textContent = message.error; return; }
     const img = new Image();
     img.onload = () => { picture = {img, name: message.name}; maskCache.key = '';
-      $('pictureName').textContent = message.name; for (const e of document.querySelectorAll('.lithoName')) e.textContent = message.name;
-      if (p.kind === 'flat' && !message.restored) p.scene = 'picture'; update(); };
+      $('pictureName').textContent = message.name; for (const e of document.querySelectorAll('.lithoName, .spName')) e.textContent = message.name;
+      if (p.kind === 'flat' && !message.restored) p.scene = 'picture'; if (p.kind === 'spiral' && !message.restored) p.spShape = 'picture'; update(); };
     img.src = message.data;
   }
 };
@@ -1205,7 +1221,7 @@ $('add').onclick = () => {
   const built = build(p.res), objects = [];
   for (let c = 0; c < p.copies; ++c) objects.push(...built.objects);
   const first = objects[0];
-  post(Lamp.addMessage(first.name, first.parts, objects.slice(1)));
+  if (first) post(Lamp.addMessage(first.name, first.parts, objects.slice(1)));
 };
 update();
 post({cmd: 'ready'});
