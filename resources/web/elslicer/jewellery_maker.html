@@ -46,6 +46,7 @@
     <button data-style="moon">Moon and star<small>celestial</small></button>
     <button data-style="geo">Geometric<small>nested, turned</small></button>
     <button data-style="name">Name<small>your words</small></button>
+    <button data-style="spiral">Spiral<small>twisted on a rod</small></button>
   </div>
 
   <div id="nameBox" class="hidden">
@@ -61,10 +62,21 @@
     <div class="row" style="display:flex;gap:8px;align-items:center;margin:6px 0"><button id="shuffle">New cells</button><span class="muted" style="font-size:12px">a different lattice each time</span></div>
   </div>
 
+  <div id="spiralBox" class="hidden">
+    <h3>Shape</h3>
+    <div class="grid" id="spShapes"></div>
+    <div id="spShapeSliders"></div>
+    <h3>Rings</h3>
+    <div id="spRingSliders"></div>
+    <h3>Preview</h3>
+    <div class="seg"><button data-spview="flat">As printed</button><button data-spview="open">On its rod</button></div>
+    <p class="muted" style="font-size:12px">Thin rings joined down the middle, and a rod printed beside them. Hook the rod's foot into the hole in the middle, turn the rod, and hook its catch into the tab on the top edge: the rings stay twisted round it and turn in the light. Print at 0.12–0.16 mm layers.</p>
+  </div>
+
   <h3>Size</h3>
   <div id="sizeSliders"></div>
 
-  <h3>Colour</h3>
+  <h3 id="colourHead">Colour</h3>
   <label class="check"><input type="checkbox" id="raised" checked> <span id="raisedLabel">Details raised a little</span></label>
   <label class="check"><input type="checkbox" id="two"> <span id="twoLabel">Details in filament 2</span></label>
 
@@ -87,6 +99,7 @@
 </div>
 
 <script src="lampkit.js"></script>
+<script src="spiralkit.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
@@ -94,14 +107,16 @@ let printer = {bed: [256, 256], height: 256, layer: 0.2};
 
 const FONTS = ['Snell Roundhand', 'Brush Script MT', 'Bradley Hand', 'Georgia', 'Avenir Next', 'Futura', 'Didot', 'Copperplate', 'Marker Felt', 'Zapfino'];
 const p = {mode: 'earring', style: 'hoops', S: 40, T: 1.6, line: 1.6, count: 3, raise: 0.6, seed: 7,
-  hole: 1.6, loopW: 1.2, pairs: 1, copies: 1, res: 0.08};
+  hole: 1.6, loopW: 1.2, pairs: 1, copies: 1, res: 0.08,
+  // spiral on a rod
+  spShape: 'heart', spPoints: 5, spInner: 50, spWide: 100, spSoft: 0, spWaves: 0, spWaveD: 0.8, spW: 0.9, spGap: 0.7, spT: 0.4, spHub: 5, spTwist: 1, spView: 'open'};
 // What the count slider means in each style, and its range.
 const COUNT = {hoops: ['Rings', 2, 5], lattice: ['Cells', 6, 40], arch: ['Bands', 2, 8], ginkgo: ['Veins', 5, 25], flower: ['Petals', 4, 12],
-  bow: null, moon: null, geo: ['Rings', 2, 6], name: null};
+  bow: null, moon: null, geo: ['Rings', 2, 6], name: null, spiral: null};
 const COUNT_START = {hoops: 3, lattice: 16, arch: 5, ginkgo: 13, flower: 6, geo: 3};
 // What the details are in each style: raised, or in filament 2.
 const DETAIL = {hoops: 'The smallest ring', lattice: 'The frame', arch: 'Every other band', ginkgo: 'The veins', flower: 'The centre',
-  bow: 'The knot', moon: 'The star', geo: 'Every other ring', name: 'The bar'};
+  bow: 'The knot', moon: 'The star', geo: 'Every other ring', name: 'The bar', spiral: 'The rod'};
 
 const sliders = {};
 function slider(parent, key, label, min, max, step) {
@@ -119,8 +134,20 @@ function slider(parent, key, label, min, max, step) {
 }
 slider($('sizeSliders'), 'S', 'Size mm', 12, 90, 0.5);
 const countRow = slider($('sizeSliders'), 'count', 'Rings', 2, 5, 1);
-slider($('sizeSliders'), 'line', 'Line width mm', 0.8, 4, 0.1);
-slider($('sizeSliders'), 'T', 'Thickness mm', 0.8, 4, 0.1);
+const lineRow = slider($('sizeSliders'), 'line', 'Line width mm', 0.8, 4, 0.1);
+const thickRow = slider($('sizeSliders'), 'T', 'Thickness mm', 0.8, 4, 0.1);
+// The spiral's shape, the modifiers that make more shapes from it, and its rings.
+for (const [id, S] of Object.entries(Spiral.SHAPES)) $('spShapes').insertAdjacentHTML('beforeend', `<button data-spshape="${id}">${S.name}</button>`);
+const spMod = {};
+for (const [key, label, lo, hi, step] of Spiral.MODS) spMod[key] = slider($('spShapeSliders'), 'sp' + key[0].toUpperCase() + key.slice(1), label, lo, key === 'waveD' ? 3 : hi, step);  // earrings are small: shallower waves
+slider($('spRingSliders'), 'spW', 'Ring width mm', 0.6, 3, 0.05);
+slider($('spRingSliders'), 'spGap', 'Gap mm', 0.4, 2, 0.05);
+slider($('spRingSliders'), 'spT', 'Thickness mm', 0.3, 1.5, 0.01);
+slider($('spRingSliders'), 'spHub', 'Middle mm', 4, 16, 0.5);
+slider($('spRingSliders'), 'spTwist', 'Twist turns', 1, 3, 1);
+for (const b of document.querySelectorAll('[data-spshape]')) b.onclick = () => { const S = Spiral.SHAPES[p.spShape = b.dataset.spshape];
+  if (S.points != null) sliders.spPoints(S.points); if (S.inner != null) sliders.spInner(Math.round(S.inner * 100)); update(); };
+for (const b of document.querySelectorAll('[data-spview]')) b.onclick = () => { p.spView = b.dataset.spview; update(); };
 const raiseRow = slider($('sizeSliders'), 'raise', 'Raised by mm', 0.2, 2, 0.1);
 slider($('loopSliders'), 'hole', 'Hole mm', 0.8, 6, 0.1);
 slider($('loopSliders'), 'loopW', 'Loop wire mm', 0.8, 3, 0.1);
@@ -379,7 +406,24 @@ function piece(res, mirror) {
 }
 
 const NAMES = {hoops: 'Broken hoops', lattice: 'Lattice drop', arch: 'Rainbow arch', ginkgo: 'Ginkgo leaf', flower: 'Flower', bow: 'Bow', moon: 'Moon and star', geo: 'Geometric', name: 'Name'};
+// A spiral twisted on a rod (spiralkit.js): the rings and the rod as they print, and as they hang.
+function spiralBuild(res) {
+  const earrings = p.mode === 'earring', R = p.S / 2, open = p.spView === 'open';
+  const mods = {points: p.spPoints, inner: p.spInner, wide: p.spWide, soft: p.spSoft, waves: p.spWaves, waveD: p.spWaveD};
+  const o = Spiral.build(Spiral.outline(p.spShape, R, mods), {ring: p.spW, gap: p.spGap, thick: p.spT, hub: p.spHub, twist: p.spTwist, open,
+    loop: {ro: p.hole / 2 + p.loopW, ri: p.hole / 2}}, res);
+  const name = `Spiral ${Spiral.SHAPES[p.spShape].name.toLowerCase()} ${earrings ? 'earring' : 'pendant'}`, one = [{name, parts: [{name, sheets: [o.body]}]}, {name: 'Twisting rod', parts: [{name: 'Rod', sheets: o.rod}]}];
+  const objects = [];
+  for (let i = 0; i < (earrings ? 2 * p.pairs : p.copies); ++i) objects.push(...one);
+  const hung = open ? {name, parts: [{name, sheets: [o.look.body]}, {name: 'Rod', sheets: o.look.rod}]} : null;
+  const problems = [...o.problems];
+  if (p.hole < 1.2) problems.push('A hole under 1.2 mm may close up as it prints.');
+  return {objects, look: hung ? (earrings ? [hung, hung] : [hung]) : one, problems, colours: [[0.85, 0.72, 0.45], [0.62, 0.62, 0.66]],
+    note: `${f1(o.size[0])} × ${f1(o.size[1])} mm, ${p.spT} mm thick, about ${o.rings} rings of ${p.spW} mm; a rod ${f1(o.rodLength)} mm long${earrings ? ' for each' : ''}. ` +
+      `Prints flat with no supports, the rod beside it; 0.12–0.16 mm layers. Hook the rod's foot into the middle, turn the rod ${p.spTwist === 1 ? 'one full turn' : p.spTwist + ' full turns'}, hook its catch into the top tab, then hang it by the rod's loop${earrings ? ' on an ear hook' : ' on a chain'}.`};
+}
 function build(res) {
+  if (p.style === 'spiral') return spiralBuild(res);
   const earrings = p.mode === 'earring', name = NAMES[p.style] + (earrings ? ' earring' : ' pendant');
   const a = piece(res, false), objects = [];
   let b = a;
@@ -400,7 +444,7 @@ function build(res) {
 // ---------------------------------------------------------------------------------------------------------------
 const viewer = new Lamp.Viewer($('canvas'));
 viewer.pitch = 1.2; viewer.yaw = -Math.PI / 2;
-let timer = 0;
+let timer = 0, shownView = 'top';
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
 const f1 = v => (Math.round(v * 10) / 10).toString();
 function update() {
@@ -411,12 +455,20 @@ function update() {
   $('nameBox').classList.toggle('hidden', p.style !== 'name');
   $('geoBox').classList.toggle('hidden', p.style !== 'geo');
   $('latticeBox').classList.toggle('hidden', p.style !== 'lattice');
+  const spiral = p.style === 'spiral';
+  $('spiralBox').classList.toggle('hidden', !spiral);
+  for (const r of [$('colourHead'), lineRow, thickRow, $('raised').parentElement, $('two').parentElement, $('mirrorRow')]) r.classList.toggle('hidden', spiral);
+  on('spshape', p.spShape); on('spview', p.spView);
+  spMod.points.classList.toggle('hidden', !Spiral.hasPoints(p.spShape)); spMod.inner.classList.toggle('hidden', !Spiral.hasInner(p.spShape)); spMod.waveD.classList.toggle('hidden', !p.spWaves);
+  // Flat things are seen from above; a spiral on its rod from the side.
+  const view = spiral && p.spView === 'open' ? 'side' : 'top';
+  if (view !== shownView) { shownView = view; viewer.pitch = view === 'side' ? 0.15 : 1.2; viewer.yaw = view === 'side' ? -1.25 : -Math.PI / 2; }
   $('raisedLabel').textContent = `${DETAIL[p.style]} raised`;
   $('twoLabel').textContent = `${DETAIL[p.style]} in filament 2`;
-  raiseRow.classList.toggle('hidden', !$('raised').checked);
+  raiseRow.classList.toggle('hidden', !$('raised').checked || spiral);
   const earrings = p.mode === 'earring';
   pairsRow.classList.toggle('hidden', !earrings); copiesRow.classList.toggle('hidden', earrings);
-  $('mirrorRow').classList.toggle('hidden', !earrings || p.style === 'name');
+  $('mirrorRow').classList.toggle('hidden', !earrings || p.style === 'name' || spiral);
   clearTimeout(timer);
   timer = setTimeout(render, 120);
 }
