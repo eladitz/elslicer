@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hanukkah Dreidels</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .heb { font-family: "Arial Hebrew", sans-serif; font-weight: 700; font-size: 15px; }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; flex-wrap: wrap; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas#canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.steps { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+  ol.steps b { color: var(--text, #e8e8ea); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Hanukkah Dreidels</h1>
+  <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports: the body upside down with its point up, and the stem standing beside it.</p>
+
+  <h3>Letters</h3>
+  <div class="seg"><button data-set="away">Outside Israel <span class="heb">נ ג ה ש</span></button><button data-set="israel">In Israel <span class="heb">נ ג ה פ</span></button></div>
+  <div class="seg"><button data-font="bold">Bold</button><button data-font="classic">Classic</button><button data-font="script">Script</button><button data-font="soft">Soft</button></div>
+  <div class="seg"><button data-style="raised">Raised</button><button data-style="engraved">Engraved</button></div>
+  <div id="letterSliders"></div>
+
+  <h3>Shape</h3>
+  <div class="seg"><button data-shape="classic">Classic</button><button data-shape="rounded">Rounded</button><button data-shape="twisted">Twisted</button><button data-shape="faceted">Faceted</button></div>
+  <div class="seg"><button data-tip="point">Straight point</button><button data-tip="round">Round</button><button data-tip="spire">Long point</button></div>
+  <div id="shapeSliders"></div>
+
+  <h3>Decoration</h3>
+  <div class="seg"><button data-frame="none">None</button><button data-frame="line">Frame</button><button data-frame="stars">Frame and stars</button><button data-frame="dots">Dots</button></div>
+
+  <h3>Stem</h3>
+  <div class="seg"><button data-top="dome">Plain</button><button data-top="knob">Knob</button><button data-top="spire">Spire</button><button data-top="flame">Flame</button></div>
+  <label class="check"><input type="checkbox" id="ridges" checked> Ridges for a good grip</label>
+  <div id="stemSliders"></div>
+  <p class="tip">The stem pushes into a hole in the top. If it is too tight or too loose, change the fit and print just the stem again.</p>
+
+  <h3>Colour</h3>
+  <div class="seg"><button data-colour="one">One colour</button><button data-colour="two">Letters in another colour</button></div>
+  <div class="colours"><span id="c1Label">Filament</span><input type="color" id="c1" value="#2f5fb3"><span id="c2Label">Letters</span><input type="color" id="c2" value="#e8c766"></div>
+  <p class="tip" id="colourTip"></p>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="assembled">Put together</button><button data-view="printed">As printed</button></div>
+
+  <h3>Printing and playing</h3>
+  <ol class="steps" id="steps"></ol>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="studioview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+// The letters, in order round the dreidel: Nes Gadol Haya Sham (there), or Po (here) in Israel.
+const SETS = {away: ['נ', 'ג', 'ה', 'ש'], israel: ['נ', 'ג', 'ה', 'פ']};
+const FONTS = {bold: '700 X "Arial Hebrew", sans-serif', classic: '700 X "New Peninim MT", "Times New Roman", serif',
+  script: '400 X "Corsiva Hebrew", "Arial Hebrew", serif', soft: '700 X "Raanana", "Arial Hebrew", sans-serif'};
+// What each shape starts with: corner rounding, chamfered corners, twist, bulge and point.
+const SHAPES = {
+  classic: {corner: 0.14, chamfer: false, twist: 0, barrel: 0, tip: 'point'},
+  rounded: {corner: 0.42, chamfer: false, twist: 0, barrel: 0.05, tip: 'round'},
+  twisted: {corner: 0.18, chamfer: false, twist: 40, barrel: 0, tip: 'spire'},
+  faceted: {corner: 0.3, chamfer: true, twist: 0, barrel: 0, tip: 'point'},
+};
+const DEFAULTS = {set: 'away', font: 'bold', style: 'raised', depth: 0.9, size: 0.78, shape: 'classic', ...SHAPES.classic,
+  S: 28, Hb: 26, T: 17, frame: 'line', top: 'knob', stemD: 6, stemL: 18, fit: 0.25, colour: 'one', c1: '#2f5fb3', c2: '#e8c766',
+  count: 1, view: 'assembled'};
+const p = {...DEFAULTS};
+const RES = 10;   // pixels a millimetre in the letter pictures
+const BEVEL = 0.6, TIP_R = 1.3;
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---------------------------------------------------------------------------------------------------------------
+// The cross-section: a square of half-size 1 with rounded or cut corners (c of the half-size), n points evenly
+// along its outline, anticlockwise from the middle of the +x face.
+function outlinePoints(c, chamfer, n) {
+  c = Math.max(0.02, Math.min(0.95, c));
+  const corner = chamfer ? c * Math.SQRT2 : Math.PI * c / 2, Lq = 2 * (1 - c) + corner, out = [];
+  for (let i = 0; i < n; ++i) {
+    const s = 4 * Lq * i / n, q = Math.min(3, Math.floor(s / Lq)), t = s - q * Lq;
+    let x, y;
+    if (t < 1 - c) { x = 1; y = t; }
+    else if (t < 1 - c + corner) {
+      const f = (t - (1 - c)) / corner;
+      if (chamfer) { x = 1 - c * f; y = 1 - c + c * f; }
+      else { const a = f * Math.PI / 2; x = 1 - c + c * Math.cos(a); y = 1 - c + c * Math.sin(a); }
+    } else { x = 1 - c - (t - (1 - c) - corner); y = 1; }
+    const ca = [1, 0, -1, 0][q], sa = [0, 1, 0, -1][q];
+    out.push([x * ca - y * sa, x * sa + y * ca]);
+  }
+  return out;
+}
+
+// A six-pointed star, filled.
+function star(g, x, y, r) {
+  for (const turn of [0, Math.PI]) {
+    g.beginPath();
+    for (let k = 0; k < 3; ++k) { const a = turn - Math.PI / 2 + k * 2 * Math.PI / 3; g.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); }
+    g.closePath(); g.fill();
+  }
+}
+
+// One face's relief, in mm out from the face (raised) or into it (engraved), over u across the face (as seen from
+// outside, from -half - 1 to half + 1) and z down from the dreidel's top (0 to Hb). Made printable: the edge of a
+// raised letter that faces the bed, and the roof of an engraved one, slope at 45° instead of hanging out flat.
+function facePicture(letter, half) {
+  const Wmm = 2 * half + 2, Hmm = p.Hb, w = Math.ceil(Wmm * RES), h = Math.ceil(Hmm * RES);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.setTransform(RES, 0, 0, RES, (half + 1) * RES, 0);
+  g.fillStyle = g.strokeStyle = '#fff';
+  const straight = half * (1 - (p.chamfer ? p.corner : p.corner * 0.7)), fx = Math.max(3, Math.min(half - 1.4, straight + 0.6));
+  const fy0 = BEVEL + 1.4, fy1 = Hmm - 1.6, lw = 0.9;
+  let ix = fx, iy0 = fy0, iy1 = fy1;
+  if (p.frame !== 'none') {
+    if (p.frame === 'dots') {
+      for (const y of [fy0 + 0.6, fy1 - 0.6]) for (let k = -2; k <= 2; ++k) { g.beginPath(); g.arc(k * fx * 0.42, y, 0.7, 0, 2 * Math.PI); g.fill(); }
+      iy0 = fy0 + 2; iy1 = fy1 - 2;
+    } else {
+      g.lineWidth = lw; g.lineJoin = 'round';
+      g.strokeRect(-fx + lw / 2, fy0 + lw / 2, 2 * fx - lw, fy1 - fy0 - lw);
+      ix = fx - lw - 1; iy0 = fy0 + lw + 1; iy1 = fy1 - lw - 1;
+      if (p.frame === 'stars') {
+        const r = Math.min(2.4, ix * 0.22);
+        for (const sx of [-1, 1]) for (const sy of [0, 1]) star(g, sx * (ix - r * 0.9), sy ? iy1 - r * 0.9 : iy0 + r * 0.9, r);
+        iy0 += r * 1.2; iy1 -= r * 1.2;
+      }
+    }
+  }
+  // The letter, as big as fits the space left, centred on its own outline.
+  const boxW = 2 * ix * p.size, boxH = (iy1 - iy0) * p.size, font = FONTS[p.font];
+  g.font = font.replace('X', '100px');
+  const m = g.measureText(letter);
+  const lw0 = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, lh0 = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  const k = Math.min(boxW / Math.max(1, lw0), boxH / Math.max(1, lh0)), size = 100 * k;
+  g.font = font.replace('X', `${size}px`);
+  const m2 = g.measureText(letter);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  const x = -(m2.actualBoundingBoxRight - m2.actualBoundingBoxLeft) / 2, y = (iy0 + iy1) / 2 + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2;
+  g.fillText(letter, x, y);
+  const a = g.getImageData(0, 0, w, h).data, H = new Float32Array(w * h), d = p.depth, dz = 1 / RES;
+  for (let k = 0; k < w * h; ++k) H[k] = d * a[4 * k + 3] / 255;
+  // Rows run down the face from the dreidel's top, which is the bed when printed (the body prints upside down).
+  if (p.style === 'raised') { for (let j = h - 2; j >= 0; --j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j + 1) * w + i] - dz); }
+  else { for (let j = 1; j < h; ++j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j - 1) * w + i] - dz); }
+  return {H, w, h, half};
+}
+function sample(f, u, z) {
+  const x = (u + f.half + 1) * RES - 0.5, y = z * RES - 0.5;
+  const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
+  const at = (a, b) => (a < 0 || b < 0 || a >= f.w || b >= f.h) ? 0 : f.H[b * f.w + a];
+  return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The body, as printed: its top on the bed (z = 0), the point up. Rows of the cross-section from the bed to the point.
+function bodyRows(step) {
+  const h0 = p.S / 2, Hb = p.Hb, rows = [];
+  const D = socketDepth();
+  for (let k = 0; k <= 3; ++k) { const z = BEVEL * k / 3; rows.push({z, h: h0 - BEVEL + z, w: 0, body: false}); }
+  const zs = [];
+  const n = Math.max(2, Math.ceil((Hb - BEVEL) / step));
+  for (let k = 1; k <= n; ++k) zs.push(BEVEL + (Hb - BEVEL) * k / n);
+  if (!zs.some(z => Math.abs(z - D) < 1e-6)) zs.push(D);
+  zs.sort((a, b) => a - b);
+  for (const z of zs) rows.push({z, h: h0 * (1 + p.barrel * Math.sin(Math.PI * z / Hb)), w: 0, body: z < Hb - 1e-6});
+  // The point: its profile f(t) from 1 at the body to 0, rows spaced along its slope, ending in a small round tip.
+  const f = {point: t => 1 - t, round: t => Math.sqrt(Math.max(0, 1 - t * t)), spire: t => Math.pow(1 - t, 1.25)}[p.tip];
+  const T = p.T * (p.tip === 'spire' ? 1.5 : 1);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 40; ++k) { const m = (lo + hi) / 2; if (h0 * f(m) > TIP_R) lo = m; else hi = m; }
+  const tEnd = lo;
+  let last = {z: Hb, h: h0}, run = 0;
+  const N = 4000;
+  for (let k = 1; k <= N; ++k) {
+    const t = tEnd * k / N, z = Hb + T * t, h = h0 * f(t);
+    run += Math.hypot(z - last.z, h - last.h); last = {z, h};
+    if (run >= step || k === N) { rows.push({z, h, w: smooth(0.7, 1, t / tEnd), body: false}); run = 0; }
+  }
+  const zt = Hb + T * tEnd, capN = Math.max(4, Math.ceil(TIP_R * 1.6 / step));
+  for (let k = 1; k <= capN; ++k) { const a = Math.PI / 2 * k / capN; rows.push({z: zt + TIP_R * Math.sin(a), h: k === capN ? 0 : TIP_R * Math.cos(a), w: 1, body: false}); }
+  return rows;
+}
+const socketDepth = () => Math.min(9, p.Hb - 4);
+const socketR = () => (p.stemD + p.fit) / 2;
+
+// The body's sheets: the solid, and in two colours the letters on their own. Coordinates as printed.
+function bodySheets(step) {
+  const h0 = p.S / 2, rows = bodyRows(step), D = socketDepth(), rs = socketR();
+  const n = 4 * Math.max(16, Math.round(p.S * (1 - p.corner * 0.2) / step));
+  const unit = outlinePoints(p.corner, p.chamfer, n);
+  const letters = SETS[p.set], faces = [0, 1, 2, 3].map(q => facePicture(letters[(4 - q) % 4], h0));
+  const tw = p.twist * Math.PI / 180 / p.Hb;
+  const nv = rows.length, base = [], out = [];
+  for (let j = 0; j < nv; ++j) {
+    const r = rows[j], ph = tw * r.z, cp = Math.cos(ph), sp = Math.sin(ph);
+    const pts = unit.map(([x, y]) => {
+      const l = Math.hypot(x, y), X = r.h * ((1 - r.w) * x + r.w * x / l), Y = r.h * ((1 - r.w) * y + r.w * y / l);
+      return [X * cp - Y * sp, X * sp + Y * cp];
+    });
+    base.push(pts);
+    const rel = new Float32Array(n);
+    if (r.body) for (let i = 0; i < n; ++i) {
+      // Which face this point is on, and how far across it, as seen from outside with the dreidel upright.
+      const [x, y] = pts[i], ang = Math.atan2(y, x) - ph, q = ((Math.round(ang / (Math.PI / 2)) % 4) + 4) % 4;
+      const fa = q * Math.PI / 2 + ph, nx = Math.cos(fa), ny = Math.sin(fa);
+      rel[i] = sample(faces[q], x * ny - y * nx, r.z);
+    }
+    out.push(rel);
+  }
+  // The outward direction at each point, across the outline.
+  const normal = (j, i) => {
+    const a = base[j][(i + n - 1) % n], b = base[j][(i + 1) % n], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+    return [ty / l, -tx / l];
+  };
+  const sign = p.style === 'raised' ? 1 : -1, two = p.colour === 'two';
+  const surface = (j, i, withLetters) => {
+    const [x, y] = base[j][i], d = withLetters ? sign * out[j][i] : 0;
+    if (!d) return [x, y, rows[j].z];
+    const [nx, ny] = normal(j, i);
+    return [x + nx * d, y + ny * d, rows[j].z];
+  };
+  // The hole for the stem: round, with a small lead-in at the bed, from the bed up to depth D.
+  let jD = rows.findIndex(r => Math.abs(r.z - D) < 1e-6);
+  const inside = (j, i) => {
+    const z = rows[j].z;
+    if (j > jD) return [0, 0, D];
+    const [x, y] = unit[i], a = Math.atan2(y, x) + tw * z, r = rs + Math.max(0, 0.4 - z);
+    return [r * Math.cos(a), r * Math.sin(a), z];
+  };
+  const lettersIn = !two || p.style === 'engraved';
+  const body = Lamp.sheet(n, nv, true, (i, j, front) => front ? surface(j, i, lettersIn) : inside(j, i));
+  const parts = {body: [body], letters: []};
+  if (two) {
+    const j0 = rows.findIndex(r => r.body), j1 = rows.length - 1 - [...rows].reverse().findIndex(r => r.body);
+    parts.letters.push(Lamp.sheet(n, j1 - j0 + 1, true, (i, j, front) => {
+      const raised = p.style === 'raised';
+      return front === raised ? surface(j0 + j, i, true) : surface(j0 + j, i, false);
+    }));
+  }
+  const zTop = rows[nv - 1].z;
+  return {parts, zTop, D};
+}
+
+// The stem, standing as printed: the end that goes in the hole on the bed, then the handle with its top.
+function stemSheets(step, D) {
+  const r = p.stemD / 2, zs = D + p.stemL, prof = [[r - 0.4, 0], [r, 0.4]];
+  const shaftN = Math.max(4, Math.ceil((zs - 0.4) / step));
+  for (let k = 1; k <= shaftN; ++k) prof.push([r, 0.4 + (zs - 0.4) * k / shaftN]);
+  const split = prof.length - 1;
+  const arc = (cx, cz, R, a0, a1, m) => { for (let k = 1; k <= m; ++k) { const a = a0 + (a1 - a0) * k / m; prof.push([Math.max(0, R * Math.cos(a)), cz + R * Math.sin(a)]); } };
+  const m = Math.max(6, Math.ceil(r * 3 / step));
+  if (p.top === 'dome') arc(0, zs, r, 0, Math.PI / 2, m);
+  else if (p.top === 'knob') {
+    // Out at 45°, then a ball on top.
+    const R = r + 2.2;
+    prof.push([R, zs + 2.2]);
+    arc(0, zs + 2.2, R, 0, Math.PI / 2, Math.ceil(m * 1.4));
+  } else if (p.top === 'spire') {
+    const R = r + 1.4;
+    prof.push([R, zs + 1.4], [R, zs + 2.6], [r * 0.8, zs + 2.6 + (R - r * 0.8)]);
+    const z0 = zs + 2.6 + (R - r * 0.8), len = r * 2.6;
+    for (let k = 1; k <= m; ++k) { const t = k / m; prof.push([r * 0.8 * (1 - t) + 0.5 * t * (1 - t), z0 + len * t]); }
+    prof[prof.length - 1][0] = 0;
+  } else {
+    // A candle flame: a little neck, swelling at no more than 45°, then drawn up to a point.
+    const neck = r * 0.7, R = r * 1.5, z0 = zs + 0.6, z1 = z0 + (R - neck), len = R * 3.2;
+    prof.push([neck, z0], [R, z1]);
+    for (let k = 1; k <= 2 * m; ++k) { const t = k / (2 * m); prof.push([R * Math.pow(1 - t, 1.5) * (1 + 1.5 * t), z1 + len * t]); }
+    prof[prof.length - 1][0] = 0;
+  }
+  const segs = Math.max(32, Math.round(2 * Math.PI * (r + 2) / step / 1.5)), ridged = $('ridges').checked;
+  const radius = (rr, z, a) => {
+    if (!ridged) return rr;
+    const on = smooth(D + 0.3, D + 1.3, z) * (1 - smooth(zs - 1.2, zs - 0.2, z));
+    return rr + 0.35 * on * Math.cos(8 * a);
+  };
+  const revolve = list => Lamp.sheet(segs, list.length, true, (i, j, front) => {
+    const a = 2 * Math.PI * i / segs, [rr, z] = list[j], q = front ? radius(rr, z, a) : 0;
+    return [q * Math.cos(a), q * Math.sin(a), z];
+  });
+  return {shaft: revolve(prof.slice(0, split + 1)), top: revolve(prof.slice(split)), height: prof[prof.length - 1][1]};
+}
+
+// Sheets turned to stand the right way up, the point down, for the preview.
+function upright(sheets, zTop, dx = 0, dz = 0) {
+  return sheets.map(s => {
+    const pos = new Float32Array(s.pos);
+    for (let k = 0; k < pos.length; k += 3) { pos[k] += dx; pos[k + 1] = -pos[k + 1]; pos[k + 2] = zTop - pos[k + 2] + dz; }
+    return {...s, pos};
+  });
+}
+
+function build(preview) {
+  const problems = [], step = preview ? 0.35 : Math.max(0.2, 0.2 * Math.sqrt(p.count / 3));
+  const t0 = performance.now();
+  const {parts, zTop, D} = bodySheets(step), stem = stemSheets(step, D);
+  const two = p.colour === 'two', c1 = hexColour(p.c1), c2 = hexColour(two ? p.c2 : p.c1);
+  const look = [], objects = [];
+  if (preview) {
+    if (p.view === 'assembled') {
+      look.push({sheets: upright(parts.body, zTop), colour: c1});
+      if (parts.letters.length) look.push({sheets: upright(parts.letters, zTop), colour: c2});
+      const lift = zTop - D;
+      look.push({sheets: Lamp.moved([stem.shaft], 0, 0, lift), colour: c1}, {sheets: Lamp.moved([stem.top], 0, 0, lift), colour: c2});
+    } else {
+      const gap = p.S / 2 + p.stemD + 6;
+      look.push({sheets: Lamp.moved(parts.body, -gap / 2), colour: c1});
+      if (parts.letters.length) look.push({sheets: Lamp.moved(parts.letters, -gap / 2), colour: c2});
+      look.push({sheets: Lamp.moved([stem.shaft], gap), colour: c1}, {sheets: Lamp.moved([stem.top], gap), colour: c2});
+    }
+  } else {
+    for (let n = 0; n < p.count; ++n) {
+      const tag = p.count > 1 ? ` ${n + 1}` : '';
+      objects.push({name: `Dreidel${tag}`, parts: [{name: 'Body', ...(two ? {extruder: 1} : {}), sheets: parts.body},
+        ...(two ? [{name: 'Letters', extruder: 2, sheets: parts.letters}] : [])]});
+      objects.push({name: `Dreidel stem${tag}`, parts: two ? [{name: 'Stem', extruder: 1, sheets: [stem.shaft]}, {name: 'Stem top', extruder: 2, sheets: [stem.top]}]
+        : [{name: 'Stem', sheets: [stem.shaft, stem.top]}]});
+    }
+  }
+  // A twist leans the corners over as they climb; past 45° they would hang in the air.
+  const corner = p.S / 2 * (Math.SQRT2 * (1 - p.corner) + p.corner), lean = corner * p.twist * Math.PI / 180 / p.Hb;
+  if (lean > 1) problems.push(`The corners lean over more than 45° with this much twist; use less twist or a taller body.`);
+  if (zTop > printer.height) problems.push(`At ${zTop.toFixed(0)} mm it is taller than your printer.`);
+  if (p.stemD + 3 > p.S * 0.6) problems.push('The stem is very wide for this body.');
+  const total = zTop + stem.height - D;
+  const note = `${p.count} dreidel${p.count > 1 ? 's' : ''} · body ${p.S} × ${p.S} mm, ${total.toFixed(0)} mm tall with its stem · `
+    + `stem ${p.stemD} mm in a ${(2 * socketR()).toFixed(2)} mm hole ${D.toFixed(0)} mm deep`
+    + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
+  return {look, objects, problems, note};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const viewer = new StudioViewer($('canvas'));
+viewer.pitch = 0.28; viewer.yaw = -1.25; viewer.zoom = 1.0;
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+seg('set', v => p.set = v); seg('font', v => p.font = v); seg('style', v => p.style = v); seg('tip', v => p.tip = v);
+seg('frame', v => p.frame = v); seg('top', v => p.top = v); seg('colour', v => p.colour = v); seg('view', v => p.view = v);
+seg('shape', v => { p.shape = v; Object.assign(p, SHAPES[v]); for (const k of ['corner', 'twist']) sliders[k](p[k]); });
+const ls = $('letterSliders');
+slider(ls, 'depth', 'Depth, mm', 0.4, 2, 0.1);
+slider(ls, 'size', 'Size', 0.5, 1, 0.01);
+const ss = $('shapeSliders');
+slider(ss, 'S', 'Width, mm', 18, 60, 1);
+slider(ss, 'Hb', 'Body height, mm', 16, 60, 1);
+slider(ss, 'T', 'Point, mm', 8, 40, 1);
+slider(ss, 'corner', 'Corners', 0.02, 0.9, 0.01);
+slider(ss, 'twist', 'Twist, °', 0, 90, 1);
+const st = $('stemSliders');
+slider(st, 'stemD', 'Width, mm', 4, 12, 0.5);
+slider(st, 'stemL', 'Length, mm', 8, 40, 1);
+slider(st, 'fit', 'Fit, mm', 0, 0.8, 0.05);
+slider($('countSliders'), 'count', 'Dreidels', 1, 8, 1);
+for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update(); };
+$('ridges').onchange = () => update();
+
+let timer = 0;
+function update() {
+  const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+  for (const k of ['set', 'font', 'style', 'shape', 'tip', 'frame', 'top', 'colour', 'view']) on(k, p[k]);
+  const two = p.colour === 'two';
+  $('c2').classList.toggle('hidden', !two); $('c2Label').classList.toggle('hidden', !two);
+  $('c1Label').textContent = two ? 'Dreidel' : 'Filament';
+  $('colourTip').textContent = two
+    ? 'The letters (and the top of the stem) print in filament 2, so this needs a printer with more than one filament. Engraved letters are filled in.'
+    : 'For coloured letters with one filament, choose Engraved and fill them with acrylic paint, wiping the face clean.';
+  const last = SETS[p.set][3];
+  $('steps').innerHTML = [
+    '<b>Print with no supports.</b> The body lies on its top with the point up, and the stem stands beside it. A brim helps the stem stay put.',
+    '<b>Push the stem in.</b> Snug is right. If it won’t go, raise the fit by 0.1 mm; if it is loose, add a drop of glue.',
+    '<b>To play,</b> everyone puts a coin, nut or sweet in the pot and takes turns to spin:',
+    `<span class="heb">נ</span> nun, nothing · <span class="heb">ג</span> gimel, take the pot · <span class="heb">ה</span> hei, take half · `
+      + `<span class="heb">${last}</span> ${last === 'ש' ? 'shin' : 'pei'}, put one in.`,
+  ].map(s => `<li>${s}</li>`).join('');
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  viewer.show(built.look, false, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
