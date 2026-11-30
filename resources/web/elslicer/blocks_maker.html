@@ -118,11 +118,14 @@ function hf(x0, x1, y0, y1, nu, nv, lo, hi) {
     return [x, y, front ? hi(x, y) : lo(x, y)];
   });
 }
-// A wall along x from ya to yb (ya < yb), or along y from xa to xb, between lo and hi.
-const wallX = (x0, x1, ya, yb, lo, hi, n) => Lamp.sheet(n, 2, false, (i, j, front) => {
-  const x = x0 + (x1 - x0) * i / (n - 1), y = front ? ya : yb; return [x, y, j ? hi(x, y) : lo(x, y)]; });
-const wallY = (y0, y1, xa, xb, lo, hi, n) => Lamp.sheet(n, 2, false, (i, j, front) => {
-  const y = y0 + (y1 - y0) * i / (n - 1), x = front ? xb : xa; return [x, y, j ? hi(x, y) : lo(x, y)]; });
+// The same over the points xs by ys.
+const hfAt = (xs, ys, lo, hi) => Lamp.sheet(xs.length, ys.length, false, (i, j, front) => {
+  const x = xs[i], y = ys[j]; return [x, y, front ? hi(x, y) : lo(x, y)]; });
+// A wall through the points ts along x from ya to yb, or along y from xa to xb, between lo and hi.
+const wallX = (ts, ya, yb, lo, hi) => Lamp.sheet(ts.length, 2, false, (i, j, front) => {
+  const x = ts[i], y = front ? ya : yb; return [x, y, j ? hi(x, y) : lo(x, y)]; });
+const wallY = (ts, xa, xb, lo, hi) => Lamp.sheet(ts.length, 2, false, (i, j, front) => {
+  const y = ts[i], x = front ? xb : xa; return [x, y, j ? hi(x, y) : lo(x, y)]; });
 // An upright tube (solid when ri is 0) whose ends follow lo and hi.
 const tube = (cx, cy, ri, ro, lo, hi) => Lamp.sheet(SEG, 2, true, (i, j, front) => {
   const a = 2 * Math.PI * i / SEG, r = j ? ro : ri, x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
@@ -160,34 +163,71 @@ function holedPanel(a, b0, b1, r, t) {
 function cellBlock(nx, ny, occ, o) {
   const d = o.d, W = d.wall, n = o.n || 2, top = o.top || (() => o.H), out = [];
   const has = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && occ(i, j);
-  // Walls stop just under the roof's top, so their tops never show through it.
-  const wallTop = (x, y) => top(x, y) - 0.05;
   const skip = o.skipWall || (() => false);
-  for (let j = 0; j < ny; ++j)
+  // Points along a span: its ends, the cell lines inside it, and n - 1 steps across each cell, so a roof that bends
+  // at a cell line bends at a point.
+  const along = (a, b) => {
+    const xs = [a];
+    for (let c = Math.floor(a / P); c * P < b - 1e-6; ++c)
+      for (let k = 1; k <= n - 1; ++k) { const v = c * P + P * k / (n - 1); if (v > a + 1e-6 && v < b - 1e-6) xs.push(v); }
+    xs.push(b);
+    return xs;
+  };
+  // The roof (or the whole block, when solid) in as few rectangles as the shape allows: runs along each row, joined
+  // with the row before when they line up, so a plain brick has one roof.
+  const rects = [];
+  let open = [];
+  for (let j = 0; j < ny; ++j) {
+    const runs = [];
     for (let i = 0; i < nx; ++i) {
       if (!has(i, j)) continue;
-      const x0 = i * P, x1 = x0 + P, y0 = j * P, y1 = y0 + P;
-      const ex0 = has(i - 1, j) ? x0 : x0 + S, ex1 = has(i + 1, j) ? x1 : x1 - S;
-      const ey0 = has(i, j - 1) ? y0 : y0 + S, ey1 = has(i, j + 1) ? y1 : y1 - S;
-      if (!o.hollow) { out.push(hf(ex0, ex1, ey0, ey1, n, n, zero, top)); continue; }
-      out.push(hf(ex0, ex1, ey0, ey1, n, n, (x, y) => top(x, y) - T, top));
-      // A wall on each open side, reaching round an outside corner, and into the next wall at an inside corner.
-      for (const dj of [-1, 1]) {
-        if (has(i, j + dj) || skip(i, j, 'y', dj)) continue;
-        const yo = dj < 0 ? ey0 : ey1, yi = yo - dj * W;
-        const s = has(i - 1, j) ? (has(i - 1, j + dj) ? x0 - S - W : x0) : x0 + S;
-        const e = has(i + 1, j) ? (has(i + 1, j + dj) ? x1 + S + W : x1) : x1 - S;
-        out.push(wallX(s, e, Math.min(yo, yi), Math.max(yo, yi), zero, wallTop, n));
-      }
-      for (const di of [-1, 1]) {
-        if (has(i + di, j) || skip(i, j, 'x', di)) continue;
-        const xo = di < 0 ? ex0 : ex1, xi = xo - di * W;
-        const s = has(i, j - 1) ? (has(i + di, j - 1) ? y0 - S - W : y0) : y0 + S;
-        const e = has(i, j + 1) ? (has(i + di, j + 1) ? y1 + S + W : y1) : y1 - S;
-        out.push(wallY(s, e, Math.min(xo, xi), Math.max(xo, xi), zero, wallTop, n));
-      }
+      const x0 = i * P, y0 = j * P;
+      const ex0 = has(i - 1, j) ? x0 : x0 + S, ex1 = has(i + 1, j) ? x0 + P : x0 + P - S;
+      const ey0 = has(i, j - 1) ? y0 : y0 + S, ey1 = has(i, j + 1) ? y0 + P : y0 + P - S;
+      const last = runs[runs.length - 1];
+      if (last && Math.abs(last.x1 - ex0) < 1e-6 && last.y0 === ey0 && last.y1 === ey1) last.x1 = ex1;
+      else runs.push({x0: ex0, x1: ex1, y0: ey0, y1: ey1});
     }
+    const next = [];
+    for (const r of runs) {
+      const above = open.find(q => Math.abs(q.x0 - r.x0) < 1e-6 && Math.abs(q.x1 - r.x1) < 1e-6 && Math.abs(q.y1 - r.y0) < 1e-6);
+      if (above) { above.y1 = r.y1; next.push(above); } else { rects.push(r); next.push(r); }
+    }
+    open = next;
+  }
+  for (const r of rects) out.push(hfAt(along(r.x0, r.x1), along(r.y0, r.y1), o.hollow ? (x, y) => top(x, y) - T : zero, top));
   if (o.hollow) {
+    // Walls round the outside, from the bed up into the roof. Walls along x run the whole side, round an outside
+    // corner and on into the next wall at an inside one; walls along y stop where they meet them, so no two walls
+    // share a face. Pieces in line are joined into one.
+    const wallTop = (x, y) => top(x, y) - T + 0.02, lines = new Map();
+    const put = (axis, a, b, lo, hi) => { const k = `${axis}|${lo}|${hi}`; if (!lines.has(k)) lines.set(k, []); lines.get(k).push([a, b]); };
+    for (let j = 0; j < ny; ++j)
+      for (let i = 0; i < nx; ++i) {
+        if (!has(i, j)) continue;
+        const x0 = i * P, x1 = x0 + P, y0 = j * P, y1 = y0 + P;
+        for (const dj of [-1, 1]) {
+          if (has(i, j + dj) || skip(i, j, 'y', dj)) continue;
+          const yo = dj < 0 ? y0 + S : y1 - S, yi = yo - dj * W;
+          const s = has(i - 1, j) ? (has(i - 1, j + dj) ? x0 - S - W : x0) : x0 + S;
+          const e = has(i + 1, j) ? (has(i + 1, j + dj) ? x1 + S + W : x1) : x1 - S;
+          put('x', s, e, Math.min(yo, yi), Math.max(yo, yi));
+        }
+        for (const di of [-1, 1]) {
+          if (has(i + di, j) || skip(i, j, 'x', di)) continue;
+          const xo = di < 0 ? x0 + S : x1 - S, xi = xo - di * W;
+          const s = has(i, j - 1) ? (has(i + di, j - 1) ? y0 - S : y0) : y0 + S + W;
+          const e = has(i, j + 1) ? (has(i + di, j + 1) ? y1 + S : y1) : y1 - S - W;
+          put('y', s, e, Math.min(xo, xi), Math.max(xo, xi));
+        }
+      }
+    for (const [k, spans] of lines) {
+      const [axis, lo, hi] = k.split('|');
+      spans.sort((u, v) => u[0] - v[0]);
+      const merged = [];
+      for (const s of spans) { const m = merged[merged.length - 1]; if (m && s[0] <= m[1] + 1e-6) m[1] = Math.max(m[1], s[1]); else merged.push([...s]); }
+      for (const [a, b] of merged) out.push((axis === 'x' ? wallX : wallY)(along(a, b), +lo, +hi, zero, wallTop));
+    }
     const into = (x, y) => top(x, y) - T + 0.3;
     const tubeAt = (vi, vj) => has(vi - 1, vj - 1) && has(vi, vj - 1) && has(vi - 1, vj) && has(vi, vj);
     for (let vj = 1; vj < ny; ++vj)
@@ -248,23 +288,26 @@ function arch(d) {
   const sheets = cellBlock(L, w, (i) => i === 0 || i === L - 1, {d, H, hollow: true, stud: all});
   const a = P - S, b = (L - 1) * P + S, mid = (a + b) / 2, half = (b - a) / 2, peak = H - PL;
   const bottom = x => { const u = (x - mid) / half; return Math.abs(u) >= 1 ? 0 : peak * Math.sqrt(1 - u * u); };
-  sheets.push(hf(a - d.wall / 2, b + d.wall / 2, S, w * P - S, 96, 2, x => bottom(x), () => H));
+  // The span between the legs, meeting their outer faces.
+  sheets.push(hf(a, b, S, w * P - S, 96, 2, x => bottom(x), () => H));
   for (let i = 1; i < L - 1; ++i) for (let j = 0; j < w; ++j) sheets.push(stud((i + 0.5) * P, (j + 0.5) * P, H, d));
   return {sheets, size: [L * P - 2 * S, w * P - 2 * S, H + SH], note: `The opening is ${f1(b - a)} mm wide and ${f1(peak)} mm high; its top bridges as it prints. `};
 }
 function round(d) {
   const n = p.W, R = n * P / 2 - S, c = n * P / 2, base = PL, sheets = [];
   if (n === 1) {
-    sheets.push(tube(c, c, R - d.wall, R, zero, () => base), tube(c, c, 0, R, () => base - T, () => base));
+    sheets.push(tube(c, c, R - d.wall, R, zero, () => base - T + 0.02), tube(c, c, 0, R, () => base - T, () => base));
   } else sheets.push(...cellBlock(n, n, all, {d, H: base, hollow: true}));
   let H = Math.max(p.plates * PL, base + PL), topR = R;
-  if (p.round === 'cylinder') sheets.push(revolve(c, c, base - 0.2, H, () => R, 2));
-  else if (p.round === 'cone') { topR = d.studR + 0.6; sheets.push(revolve(c, c, base - 0.2, H, z => z <= base ? R : R + (topR - R) * (z - base) / (H - base), 2)); }
+  // The body joins the base through a neck a hair narrower, so their sides never lie on each other.
+  sheets.push(revolve(c, c, base - 0.2, base, () => R - 0.05, 2));
+  if (p.round === 'cylinder') sheets.push(revolve(c, c, base, H, () => R, 2));
+  else if (p.round === 'cone') { topR = d.studR + 0.6; sheets.push(revolve(c, c, base, H, z => R + (topR - R) * (z - base) / (H - base), 2)); }
   else {
     // A dome: a quarter circle up from the base, cut flat where the stud sits.
     topR = Math.min(R, d.studR + 0.8);
     H = base + Math.sqrt(R * R - topR * topR);
-    sheets.push(revolve(c, c, base - 0.2, H, z => Math.sqrt(Math.max(topR * topR, R * R - Math.max(0, z - base) ** 2)), 40));
+    sheets.push(revolve(c, c, base, H, z => Math.sqrt(Math.max(topR * topR, R * R - (z - base) ** 2)), 40));
   }
   if (p.round === 'cylinder' && n > 1) {
     for (let j = 0; j < n; ++j) for (let i = 0; i < n; ++i) {
@@ -283,18 +326,18 @@ function corner(d) {
 // A one-wide brick with round holes across it between the studs, for pins and axles.
 function beam(d) {
   const L = p.L, H = 3 * PL, zc = 5.8, rh = d.holeR, rb = 3.1, sink = 0.8, W = d.wall;
-  const below = zc - 3.5;
+  const below = zc - 3.5, up = H - T + 0.02;
   const sheets = cellBlock(L, 1, all, {d, H, hollow: true, stud: all, skipWall: (i, j, axis) => axis === 'y', pinTop: zc - rh - 0.5});
   for (const side of [0, 1]) {
     // Outer face at y = S (side 0) or P - S (side 1); the wall reaches W inwards.
     const yo = side ? P - S : S, yi = side ? yo - W : yo + W, ylo = Math.min(yo, yi), yhi = Math.max(yo, yi);
     sheets.push(Lamp.box(S, L * P - S, ylo, yhi, 0, below));
-    sheets.push(Lamp.box(S, P / 2, ylo, yhi, below, H), Lamp.box(L * P - P / 2, L * P - S, ylo, yhi, below, H));
+    sheets.push(Lamp.box(S, P / 2, ylo, yhi, below, up), Lamp.box(L * P - P / 2, L * P - S, ylo, yhi, below, up));
     for (let k = 1; k < L; ++k) {
       // A counterbore at the outer face, then the hole through the rest of the wall.
       const outer = side ? [yo, sink] : [yo + sink, sink], inner = side ? [yo - sink, W - sink] : [yi, W - sink];
-      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, H - zc, rb, outer[1]), k * P, outer[0], zc));
-      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, H - zc, rh, inner[1]), k * P, inner[0], zc));
+      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, up - zc, rb, outer[1]), k * P, outer[0], zc));
+      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, up - zc, rh, inner[1]), k * P, inner[0], zc));
     }
   }
   // A tube across the inside round each hole, joining the two walls.
@@ -471,7 +514,78 @@ for (const b of document.querySelectorAll('[data-pick]'))
   b.onclick = () => { const c = fit.cal || centre(), key = b.dataset.pick; fit[key] = round2(c[key] + (b.dataset.n - 3) * 0.1); fit.cal = c; showFit(); fitChanged(); };
 
 // ---------------------------------------------------------------------------------------------------------------
-const viewer = new Lamp.Viewer($('canvas'));
+// The preview with sharp edges: each corner of a face is lit by the faces round it that turn less than 40° from it, so
+// flat faces stay flat and cylinders stay round. The plain preview blends every face at a point into one shade, which
+// smudges a brick's edges.
+class BlockViewer extends Lamp.Viewer {
+  show(parts, glow, flip) {
+    super.show(parts, glow, flip);
+    const gl = this.gl;
+    if (!gl) return;
+    for (const old of this.parts) { gl.deleteVertexArray(old.vao); for (const b of old.buffers) gl.deleteBuffer(b); }
+    this.parts = [];
+    const cosMax = Math.cos(40 * Math.PI / 180);
+    for (const part of parts)
+      for (const s of part.sheets) {
+        const half = s.nu * s.nv, src = s.pos;
+        const flat = v => { const w = v < half ? v + half : v - half;
+          return src[3 * v] === src[3 * w] && src[3 * v + 1] === src[3 * w + 1] && src[3 * v + 2] === src[3 * w + 2]; };
+        const all = Lamp.sheetIndices(s.nu, s.nv, s.wrap), idx = [];
+        for (let k = 0; k < all.length; k += 3) if (!(flat(all[k]) && flat(all[k + 1]) && flat(all[k + 2]))) idx.push(all[k], all[k + 1], all[k + 2]);
+        const pos = flip ? new Float32Array(src) : src;
+        if (flip) for (let k = 0; k < pos.length; k += 3) { pos[k + 1] = -pos[k + 1]; pos[k + 2] = -pos[k + 2]; }
+        const nt = idx.length / 3, fn = new Float32Array(3 * nt), unit = new Float32Array(3 * nt);
+        const count = new Uint32Array(2 * half + 1);
+        for (let t = 0; t < nt; ++t) {
+          const a = 3 * idx[3 * t], b = 3 * idx[3 * t + 1], c = 3 * idx[3 * t + 2];
+          const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+          const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+          const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1;
+          fn[3 * t] = x; fn[3 * t + 1] = y; fn[3 * t + 2] = z; unit[3 * t] = x / l; unit[3 * t + 1] = y / l; unit[3 * t + 2] = z / l;
+          for (let k = 0; k < 3; ++k) ++count[idx[3 * t + k] + 1];
+        }
+        // The faces at each point.
+        for (let v = 0; v < 2 * half; ++v) count[v + 1] += count[v];
+        const at = new Uint32Array(idx.length), fill = count.slice(0, 2 * half);
+        for (let t = 0; t < nt; ++t) for (let k = 0; k < 3; ++k) at[fill[idx[3 * t + k]]++] = t;
+        const P3 = new Float32Array(9 * nt), N3 = new Float32Array(9 * nt), C3 = new Float32Array(9 * nt), I3 = new Uint32Array(3 * nt);
+        for (let t = 0; t < nt; ++t)
+          for (let k = 0; k < 3; ++k) {
+            const v = idx[3 * t + k], o = 9 * t + 3 * k;
+            let x = 0, y = 0, z = 0;
+            for (let q = count[v]; q < count[v + 1]; ++q) {
+              const f = at[q];
+              if (unit[3 * f] * unit[3 * t] + unit[3 * f + 1] * unit[3 * t + 1] + unit[3 * f + 2] * unit[3 * t + 2] < cosMax) continue;
+              x += fn[3 * f]; y += fn[3 * f + 1]; z += fn[3 * f + 2];
+            }
+            P3[o] = pos[3 * v]; P3[o + 1] = pos[3 * v + 1]; P3[o + 2] = pos[3 * v + 2];
+            N3[o] = x; N3[o + 1] = y; N3[o + 2] = z;
+            C3[o] = part.colour[0]; C3[o + 1] = part.colour[1]; C3[o + 2] = part.colour[2];
+            I3[3 * t + k] = 3 * t + k;
+          }
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const buffers = [];
+        for (const [name, data] of [['p', P3], ['n', N3], ['c', C3]]) {
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+          const loc = gl.getAttribLocation(this.program, name);
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+          buffers.push(buf);
+        }
+        const ib = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I3, gl.STATIC_DRAW);
+        buffers.push(ib);
+        gl.bindVertexArray(null);
+        this.parts.push({vao, buffers, count: I3.length});
+      }
+    this.draw();
+  }
+}
+const viewer = new BlockViewer($('canvas'));
 viewer.pitch = 0.6; viewer.yaw = -1.0;
 let timer = 0;
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
