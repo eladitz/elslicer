@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wall Art</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid.four { grid-template-columns: repeat(4, 1fr); }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Wall Art</h1>
+  <p class="sub" style="margin-bottom:8px">Large sculpted wall pieces printed in parts that each fit your printer, then fitted together on the wall.</p>
+
+  <h3>Start from</h3>
+  <div class="grid" id="presets"></div>
+
+  <h3>Kind</h3>
+  <div class="seg"><button data-family="tiles">Relief tiles</button><button data-family="sliced">Sliced wave</button></div>
+
+  <div id="tilesBox">
+    <h3>Pattern</h3>
+    <div class="grid four" id="styles"></div>
+    <div class="seg" id="layouts"><button data-layout="grid">Grid</button><button data-layout="spiral">Spiral</button><button data-layout="rings">Rings</button></div>
+    <div class="seg" id="patterns"></div>
+    <div class="seg"><button data-growth="out">Bigger outside</button><button data-growth="in">Bigger inside</button><button data-growth="even">Even</button></div>
+    <div id="patternSliders"></div>
+
+    <h3>Shape and size</h3>
+    <div class="seg"><button data-shape="rect">Rectangle</button><button data-shape="circle">Circle</button><button data-shape="ring">Ring</button></div>
+    <div class="seg" id="cuts"><button data-cut="rings">Cut into rings</button><button data-cut="squares">Cut into squares</button></div>
+    <div id="sizeSliders"></div>
+    <label class="check"><input type="checkbox" id="joiners" checked> Joiners on the back, so the tiles lock together</label>
+    <label class="check"><input type="checkbox" id="labels" checked> Tile names on the back (A1, A2…)</label>
+  </div>
+
+  <div id="slicedBox" class="hidden">
+    <h3>Wave</h3>
+    <div id="sliceSliders"></div>
+    <p class="tip">Thin ribs, each printed flat, slide onto two curved rails screwed to the wall. Every rib is numbered on its back; put them on in order.</p>
+  </div>
+
+  <h3>Colour</h3>
+  <div class="seg" id="colourModes"></div>
+  <div id="colourSliders"></div>
+  <div class="colours" id="bandBy"><span>Bands</span><div class="seg" style="flex:1;margin:0"><button data-bandby="centre">From the centre</button><button data-bandby="down">Top to bottom</button><button data-bandby="across">Across</button></div></div>
+  <div class="colours"><span>From</span><input type="color" id="c1" value="#4f7f4a"><span>to</span><input type="color" id="c2" value="#c4df8f"></div>
+  <p class="tip" id="colourTip"></p>
+
+  <h3>Add</h3>
+  <div class="seg"><button data-which="all">Everything</button><button data-which="row">One row of tiles</button></div>
+  <div id="addSliders"></div>
+
+  <h3>Preview</h3>
+  <label class="check"><input type="checkbox" id="back"> Show the back</label>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+const p = {family: 'tiles', style: 'leaves', layout: 'spiral', pattern: 'bloom', growth: 'out', shape: 'circle',
+  cols: 3, rows: 3, tile: 100, hole: 45, sp: 14, size: 1.1, H: 22, base: 4, twist: 40, seed: 1,
+  colour: 'bands', bands: 3, bandBy: 'centre', c1: '#4f7f4a', c2: '#c4df8f', which: 'all', row: 1, cut: 'rings', ringsN: 3, diam: 300,
+  sW: 600, sH: 180, sD: 70, ribs: 48, ribT: 3, waves: 1.5, swing: 40};
+
+const STYLES = {leaves: 'Leaves', cups: 'Cups', spikes: 'Spikes', fins: 'Fins', cells: 'Cells', shards: 'Shards', facets: 'Facets', ripples: 'Ripples'};
+const PATTERNS = {bloom: 'Bloom', vortex: 'Vortex', wave: 'Wave', flow: 'Flow', lean: 'Lean', random: 'Random'};
+
+// Starting points, each a whole look.
+const PRESETS = {
+  'Succulent': {family: 'tiles', style: 'leaves', layout: 'spiral', pattern: 'bloom', growth: 'out', shape: 'circle', diam: 300, ringsN: 3, cut: 'rings', tile: 100,
+    sp: 14, size: 1.1, H: 22, base: 4, colour: 'bands', bands: 3, bandBy: 'centre', c1: '#4f7f4a', c2: '#c4df8f'},
+  'Spiky ring': {family: 'tiles', style: 'spikes', layout: 'spiral', pattern: 'vortex', twist: 35, growth: 'out', shape: 'ring', hole: 42, diam: 440, ringsN: 4, cut: 'rings', tile: 100,
+    sp: 15, size: 1.6, H: 24, base: 4, colour: 'bands', bands: 4, bandBy: 'centre', c1: '#9fd3f5', c2: '#16407f'},
+  'Petal square': {family: 'tiles', style: 'cups', layout: 'spiral', pattern: 'bloom', growth: 'out', shape: 'rect', cols: 3, rows: 3, tile: 100,
+    sp: 18, size: 1.25, H: 18, base: 4, colour: 'one', c1: '#2a9d8f', c2: '#2a9d8f'},
+  'Spike field': {family: 'tiles', style: 'spikes', layout: 'grid', pattern: 'flow', twist: 20, growth: 'even', shape: 'rect', cols: 4, rows: 3, tile: 100,
+    sp: 13, size: 1.3, H: 18, base: 4, colour: 'one', c1: '#d9d4c7', c2: '#d9d4c7'},
+  'Teardrops': {family: 'tiles', style: 'cups', layout: 'grid', pattern: 'lean', twist: 0, growth: 'out', shape: 'rect', cols: 3, rows: 4, tile: 100,
+    sp: 22, size: 0.9, H: 20, base: 4, colour: 'bands', bands: 4, bandBy: 'down', c1: '#9b2226', c2: '#f4a261'},
+  'Leaf vortex': {family: 'tiles', style: 'leaves', layout: 'spiral', pattern: 'vortex', twist: 60, growth: 'out', shape: 'rect', cols: 4, rows: 4, tile: 100,
+    sp: 15, size: 1.2, H: 18, base: 4, colour: 'bands', bands: 4, bandBy: 'across', c1: '#dbe9f6', c2: '#1f4e8c'},
+  'Fin disc': {family: 'tiles', style: 'fins', layout: 'rings', pattern: 'bloom', growth: 'out', shape: 'circle', diam: 300, ringsN: 2, cut: 'rings', tile: 100,
+    sp: 12, size: 1.8, H: 22, base: 4, colour: 'one', c1: '#efeee9', c2: '#efeee9'},
+  'Twisted fins': {family: 'tiles', style: 'fins', layout: 'rings', pattern: 'vortex', twist: 55, growth: 'in', shape: 'ring', hole: 40, diam: 320, ringsN: 2, cut: 'rings', tile: 100,
+    sp: 12, size: 1.9, H: 22, base: 4, colour: 'bands', bands: 2, bandBy: 'centre', c1: '#e9c46a', c2: '#f4f1de'},
+  'Cells': {family: 'tiles', style: 'cells', layout: 'grid', pattern: 'bloom', growth: 'out', shape: 'rect', cols: 3, rows: 3, tile: 100,
+    sp: 22, size: 1.0, H: 14, base: 4, colour: 'one', c1: '#cbbfa8', c2: '#cbbfa8'},
+  'Shards': {family: 'tiles', style: 'shards', layout: 'spiral', pattern: 'flow', twist: 0, growth: 'even', shape: 'rect', cols: 4, rows: 3, tile: 100,
+    sp: 30, size: 1.0, H: 10, base: 3, colour: 'twotone', c1: '#f1f0ec', c2: '#1d1d1f'},
+  'Facets': {family: 'tiles', style: 'facets', layout: 'grid', pattern: 'random', growth: 'even', shape: 'rect', cols: 3, rows: 2, tile: 100,
+    sp: 25, size: 1.0, H: 16, base: 4, colour: 'bands', bands: 3, bandBy: 'across', c1: '#5c6b73', c2: '#c2dfe3'},
+  'Wave shelf': {family: 'sliced', sW: 600, sH: 180, sD: 70, ribs: 48, ribT: 3, waves: 1.5, swing: 40, colour: 'bands', bands: 3, c1: '#8a5a44', c2: '#e6ccb2'},
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small tools.
+function rng(seed) {
+  let a = (seed * 2654435761) >>> 0 || 1;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+const mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+const f0 = v => Math.round(v).toString();
+// A sheet over a grid of points, with the front and back heights at each: [x, y] from xy(i, j), z from top and bottom.
+function gridSheet(nu, nv, X, Y, top, bot) {
+  const n = nu * nv, pos = new Float32Array(6 * n);
+  for (let k = 0; k < n; ++k) {
+    pos[3 * k] = X[k]; pos[3 * k + 1] = Y[k]; pos[3 * k + 2] = top[k];
+    pos[3 * (n + k)] = X[k]; pos[3 * (n + k) + 1] = Y[k]; pos[3 * (n + k) + 2] = bot[k];
+  }
+  return {nu, nv, wrap: false, pos};
+}
+// A sheet's points moved through f([x, y, z]) -> [x, y, z].
+function mapped(s, f) {
+  const pos = new Float32Array(s.pos.length);
+  for (let k = 0; k < pos.length; k += 3) { const q = f(s.pos[k], s.pos[k + 1], s.pos[k + 2]); pos[k] = q[0]; pos[k + 1] = q[1]; pos[k + 2] = q[2]; }
+  return {...s, pos};
+}
+// Raised or sunk text: a mask in mm, centred on (0, 0), drawn mirrored to read from the back.
+function textMask(text, h) {
+  const px = 10, c = document.createElement('canvas'), g = c.getContext('2d');
+  const font = `900 ${Math.round(h * px)}px "Arial Black", Arial, sans-serif`;
+  g.font = font;
+  const w = Math.ceil(g.measureText(text).width) + 4;
+  c.width = w; c.height = Math.ceil(h * px * 1.4);
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  g.fillText(text, w / 2, c.height / 2);
+  const data = g.getImageData(0, 0, w, c.height).data;
+  return {w: w / px, h: c.height / px, at(u, v) {
+    const x = Math.round(w / 2 + u * px), y = Math.round(c.height / 2 - v * px);
+    return x >= 0 && y >= 0 && x < w && y < c.height && data[4 * (y * w + x) + 3] > 120;
+  }};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Relief tiles. The relief is one height over the whole panel, cut into square tiles, so every shape carries on
+// across the seams.
+const GAP = 0.3;                // between tiles, mm
+const DEP = 1.8, JR = 3.8, JN = 1.8, JOFF = 6;     // joiner recesses on the back: depth, end radius, half the neck, end offset
+const PR = 3.5, PN = 1.5, PT = DEP - 0.3;          // the joiners themselves
+const LABEL = 0.6;               // depth of the names on the back
+
+function panel() {
+  const round = p.shape !== 'rect';
+  // A round shape is cut from the smallest square of tiles round it.
+  const nCols = round ? Math.ceil(p.diam / p.tile - 1e-9) : p.cols, nRows = round ? nCols : p.rows;
+  const PW = nCols * p.tile, PH = nRows * p.tile;
+  const R = round ? p.diam / 2 : Math.hypot(PW, PH) / 2;
+  const rIn = p.shape === 'ring' ? R * p.hole / 100 : 0;
+  const inside = round ? (x, y) => { const r2 = x * x + y * y; return r2 <= R * R && r2 >= rIn * rIn; }
+    : (x, y) => Math.abs(x) <= PW / 2 && Math.abs(y) <= PH / 2;
+  const sp = p.sp, tw = p.twist * Math.PI / 180, seed = p.seed;
+  const noise = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233 + seed * 3.7) * 43758.5453; return v - Math.floor(v); };
+  const reach = round ? R : Math.max(PW, PH) / 2;
+  // Which way the shapes point and how strong they are at (x, y).
+  function field(x, y) {
+    const r = Math.hypot(x, y), phi = Math.atan2(y, x), rs = clamp01((r - rIn) / (reach - rIn));
+    let a, s;
+    switch (p.pattern) {
+      case 'bloom': a = phi; s = rs; break;
+      case 'vortex': a = phi + tw; s = rs; break;
+      case 'wave': {
+        const k = 2 * Math.PI * x / (reach * 0.9);
+        a = Math.PI / 2 + tw + 0.9 * Math.sin(k); s = 0.5 + 0.5 * Math.cos(k + 2 * y / reach); break;
+      }
+      case 'flow': {
+        const c = reach * 0.45, d1 = (x - c) ** 2 + y * y + 400, d2 = (x + c) ** 2 + y * y + 400;
+        const vx = -y / d1 + y / d2, vy = (x - c) / d1 - (x + c) / d2;
+        a = Math.atan2(vy, vx) + tw; s = clamp01(Math.sqrt(Math.min(d1, d2)) / (reach * 0.7)); break;
+      }
+      case 'lean': a = Math.PI / 2 + tw; s = clamp01(0.5 + 0.5 * y / reach); break;
+      default: a = 2 * Math.PI * noise(Math.round(x * 10), Math.round(y * 10)); s = noise(y, x);
+    }
+    if (p.growth === 'in') s = 1 - s; else if (p.growth === 'even') s = 0.7;
+    return {a, s};
+  }
+
+  // Where the shapes sit.
+  const pts = [];
+  const near = (x, y) => round ? (r => r < R + sp && r > rIn - sp)(Math.hypot(x, y)) : Math.abs(x) < PW / 2 + sp && Math.abs(y) < PH / 2 + sp;
+  if (p.style === 'facets') {
+    for (let y = -PH / 2 - sp / 2; y < PH / 2 + sp; y += sp) for (let x = -PW / 2 - sp / 2; x < PW / 2 + sp; x += sp) pts.push([x, y]);
+  } else if (p.layout === 'grid') {
+    const dy = sp * 0.866;
+    for (let j = 0, y = -reach - sp; y < reach + sp; ++j, y += dy)
+      for (let x = -reach - sp + (j % 2) * sp / 2; x < reach + sp; x += sp) if (near(x, y)) pts.push([x, y]);
+  } else if (p.layout === 'spiral') {
+    const far = round ? R + sp : Math.hypot(PW, PH) / 2 + sp;
+    for (let k = 0; ; ++k) {
+      const r = 0.5642 * sp * Math.sqrt(k + 0.5), t = k * 2.399963;
+      if (r > far) break;
+      if (near(r * Math.cos(t), r * Math.sin(t))) pts.push([r * Math.cos(t), r * Math.sin(t)]);
+    }
+  } else {
+    const far = round ? R + sp : Math.hypot(PW, PH) / 2 + sp;
+    for (let k = 0, r = Math.max(sp * 0.5, rIn - sp * 0.3); r < far; ++k, r += sp * 0.87) {
+      const n = Math.max(5, Math.round(2 * Math.PI * r / sp));
+      for (let i = 0; i < n; ++i) {
+        const t = 2 * Math.PI * (i + (k % 2) * 0.5) / n;
+        if (near(r * Math.cos(t), r * Math.sin(t))) pts.push([r * Math.cos(t), r * Math.sin(t)]);
+      }
+    }
+  }
+
+  // A grid of cells, each listing the shapes that reach into it.
+  const cellOf = v => Math.floor(v / sp);
+  const hash = new Map();
+  const put = (o, x0, x1, y0, y1) => {
+    for (let i = cellOf(x0); i <= cellOf(x1); ++i) for (let j = cellOf(y0); j <= cellOf(y1); ++j) {
+      const key = i * 100003 + j; let l = hash.get(key); if (!l) hash.set(key, l = []); l.push(o);
+    }
+  };
+  const rand = rng(seed);
+  const WID = {leaves: 0.62, cups: 0.6, spikes: 0.5, fins: 0.16};
+  const shapes = pts.map(([x, y]) => {
+    const f = field(x, y), r1 = rand(), r2 = rand();
+    const o = {x, y, c: Math.cos(f.a), s: Math.sin(f.a), str: f.s, r1, r2};
+    if (WID[p.style]) {
+      o.A = sp * p.size * 0.7 * (0.6 + 0.6 * f.s); o.B = o.A * WID[p.style]; o.h = p.H * (0.3 + 0.7 * f.s);
+      put(o, x - o.A, x + o.A, y - o.A, y + o.A);
+    } else if (p.style === 'facets') {
+      const sx = (r1 - 0.5) * 0.55 * sp + 0.18 * sp * o.c, sy = (r2 - 0.5) * 0.55 * sp + 0.18 * sp * o.s;
+      o.ax = x + sp / 2 + sx; o.ay = y + sp / 2 + sy; o.h = p.H * (0.25 + 0.75 * f.s * (0.4 + 0.6 * rand()));
+      const key = Math.round((x + PW) / sp) * 100003 + Math.round((y + PH) / sp); hash.set(key, o);
+    } else {
+      o.h = p.H * (0.3 + 0.7 * f.s) * (p.style === 'shards' ? 0.55 + 0.45 * r1 : 1);
+      put(o, x, x, y, y);
+    }
+    return o;
+  });
+
+  // The height of each kind of shape at (x, y), or 0 outside it.
+  function one(o, x, y) {
+    const dx = x - o.x, dy = y - o.y, u = (dx * o.c + dy * o.s) / o.A;
+    if (u <= -1 || u >= 1) return 0;
+    let v = (-dx * o.s + dy * o.c) / o.B;
+    if (p.style !== 'fins') v /= 1 - 0.35 * u;            // egg-shaped: narrower at the tip
+    switch (p.style) {
+      case 'leaves': { const r2 = u * u + v * v; if (r2 >= 1) return 0;
+        return o.h * Math.pow(1 - r2, 0.35) * (0.3 + 0.7 * Math.pow((u + 1) / 2, 1.5)); }
+      case 'cups': { const r2 = u * u + v * v; if (r2 >= 1) return 0;
+        const r = Math.sqrt(r2), rim = r > 0.82 ? (1 - r) / 0.18 : 1;
+        return o.h * (0.3 + 0.7 * Math.pow(Math.min(r, 0.82) / 0.82, 2.2)) * (0.55 + 0.45 * (u + 1) / 2) * rim; }
+      case 'spikes': { const ap = 0.55, du = u > ap ? (u - ap) / (1 - ap) : (ap - u) / (1 + ap), d = Math.sqrt(du * du + v * v);
+        return d >= 1 ? 0 : o.h * Math.pow(1 - d, 1.5); }
+      default: { const av = Math.abs(v); if (av >= 1) return 0;   // fins: a thin blade rising then falling
+        const t = (u + 1) / 2; return o.h * Math.pow(1 - av, 0.8) * Math.pow(Math.sin(Math.PI * t), 0.5) * (0.35 + 0.65 * t); }
+    }
+  }
+  // The nearest seed and how far (x, y) is from the edge of its cell.
+  function voronoi(x, y) {
+    const ci = cellOf(x), cj = cellOf(y), cand = [];
+    let best = null, bd = Infinity;
+    for (let i = ci - 2; i <= ci + 2; ++i) for (let j = cj - 2; j <= cj + 2; ++j) {
+      const l = hash.get(i * 100003 + j); if (!l) continue;
+      for (const o of l) { const d = (x - o.x) ** 2 + (y - o.y) ** 2; cand.push(o, d); if (d < bd) { bd = d; best = o; } }
+    }
+    if (!best) return null;
+    let e = Infinity;
+    for (let k = 0; k < cand.length; k += 2) {
+      const o = cand[k]; if (o === best) continue;
+      const g = Math.hypot(o.x - best.x, o.y - best.y); if (g < 1e-6) continue;
+      e = Math.min(e, (cand[k + 1] - bd) / (2 * g));
+    }
+    return {o: best, e};
+  }
+  function relief(x, y) {
+    switch (p.style) {
+      case 'cells': case 'shards': {
+        const v = voronoi(x, y); if (!v) return 0;
+        const g = p.style === 'shards' ? Math.max(0.45, sp * 0.06) : 0.45, o = v.o; if (v.e < g) return 0;
+        if (p.style === 'cells') {
+          const w = Math.max(0.6, sp * 0.5 * (1 - 0.95 * o.str));
+          return o.h * Math.min(1, (v.e - g) / w);
+        }
+        const t = clamp01(((x - o.x) * o.c + (y - o.y) * o.s) / (sp * 0.6) * 0.5 + 0.5);
+        return Math.min(o.h * (0.08 + 0.92 * Math.pow(t, 1.8)), (v.e - g) * 2.5);
+      }
+      case 'facets': {
+        const i = Math.floor((x + PW / 2 + sp / 2) / sp), j = Math.floor((y + PH / 2 + sp / 2) / sp);
+        const o = hash.get(Math.round((-PW / 2 - sp / 2 + i * sp + PW) / sp) * 100003 + Math.round((-PH / 2 - sp / 2 + j * sp + PH) / sp));
+        if (!o) return 0;
+        const x0 = o.x, x1 = o.x + sp, y0 = o.y, y1 = o.y + sp;
+        const tx = x > o.ax ? (x - o.ax) / (x1 - o.ax) : (o.ax - x) / (o.ax - x0);
+        const ty = y > o.ay ? (y - o.ay) / (y1 - o.ay) : (o.ay - y) / (o.ay - y0);
+        return o.h * (1 - clamp01(Math.max(tx, ty)));
+      }
+      case 'ripples': {
+        const f = field(x, y), r = Math.hypot(x, y), phi = Math.atan2(y, x);
+        let q;
+        switch (p.pattern) {
+          case 'bloom': q = r; break;
+          case 'vortex': q = r + sp * 3 * phi / (2 * Math.PI) * (1 + tw); break;
+          case 'wave': q = y + reach * 0.12 * Math.sin(2 * Math.PI * x / (reach * 0.9)); break;
+          case 'flow': { const c = reach * 0.45; q = Math.hypot(x - c, y) - Math.hypot(x + c, y); break; }
+          case 'lean': q = x * Math.cos(Math.PI / 2 + tw) + y * Math.sin(Math.PI / 2 + tw); break;
+          default: q = r + sp * 0.8 * Math.sin(x / sp * 0.9 + seed) * Math.cos(y / sp * 0.7);
+        }
+        return p.H * (0.3 + 0.7 * f.s) * (0.5 + 0.5 * Math.cos(2 * Math.PI * q / sp));
+      }
+      default: {
+        const l = hash.get(cellOf(x) * 100003 + cellOf(y)); if (!l) return 0;
+        let m = 0; for (const o of l) { const z = one(o, x, y); if (z > m) m = z; } return m;
+      }
+    }
+  }
+
+  // A band for colour, from 0 to 1, at (x, y).
+  function band(x, y) {
+    if (p.bandBy === 'centre') return clamp01((Math.hypot(x, y) - rIn) / (reach - rIn));
+    if (p.bandBy === 'down') return clamp01((PH / 2 - y) / PH);
+    return clamp01((x + PW / 2) / PW);
+  }
+
+  // The pieces: squares cut from the panel, or for round shapes rings cut into curved pieces. Each piece has its
+  // sample grid, where its name goes, its band (for colour and for adding one row or ring) and how to turn it to print.
+  const minBed = Math.min(printer.bed[0], printer.bed[1]) - 4, maxBed = Math.max(printer.bed[0], printer.bed[1]) - 4;
+  const fitsBed = (w, h) => (w <= maxBed && h <= minBed) || (w <= minBed && h <= maxBed);
+  const pieces = [], bones = [];
+  const half = JOFF + GAP / 2, m = JR + 2.5;
+  // A joiner across a seam at (bx, by), its long axis along (dx, dy), if both ends sit inside ok().
+  const boneFits = (bx, by, dx, dy, ok) => {
+    for (const sgn of [-1, 1]) {
+      const cx = bx + dx * sgn * half, cy = by + dy * sgn * half;
+      for (const [ux, uy] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m], [m * .7, m * .7], [-m * .7, m * .7], [m * .7, -m * .7], [-m * .7, -m * .7]])
+        if (!ok(cx + ux, cy + uy)) return false;
+    }
+    const a = JN + 2.5;
+    return ok(bx - dy * a, by + dx * a) && ok(bx + dy * a, by - dx * a);
+  };
+  // Joiners along a seam from (x0, y0) to (x1, y1), their axes along (dx, dy): one in the middle of the longest
+  // stretch where they fit, or two on a long one.
+  const seamBones = (x0, y0, x1, y1, dx, dy, ok, owner) => {
+    const L = Math.hypot(x1 - x0, y1 - y0);
+    let run = null, best = null;
+    for (let t = 8; t <= L - 8 + 1e-9; t += 1) {
+      const x = x0 + (x1 - x0) * t / L, y = y0 + (y1 - y0) * t / L;
+      if (boneFits(x, y, dx, dy, ok)) { run = run || [t, t]; run[1] = t; if (!best || run[1] - run[0] > best[1] - best[0]) best = run.slice(); } else run = null;
+    }
+    if (!best) return;
+    const l = best[1] - best[0], ts = l >= 70 ? [best[0] + l / 4, best[1] - l / 4] : [(best[0] + best[1]) / 2];
+    for (const t of ts) bones.push({x: x0 + (x1 - x0) * t / L, y: y0 + (y1 - y0) * t / L, dx, dy, owner});
+  };
+  const cutRings = round && p.cut === 'rings';
+  let bandsN = nRows;
+
+  if (!cutRings) {
+    const tileBox = (c, r) => {
+      const x0 = -PW / 2 + c * p.tile, y1 = PH / 2 - r * p.tile;
+      return [x0 + GAP / 2, x0 + p.tile - GAP / 2, y1 - p.tile + GAP / 2, y1 - GAP / 2];
+    };
+    for (let r = 0; r < nRows; ++r) for (let c = 0; c < nCols; ++c) {
+      const [x0, x1, y0, y1] = tileBox(c, r);
+      const span = x => {
+        if (!round) return [y0, y1];
+        const h = Math.sqrt(Math.max(0, R * R - x * x));
+        return [Math.max(y0, -h), Math.min(y1, h)];
+      };
+      const open = x => { const [a, b] = span(x); return b - a > 1e-6; };
+      let xa = x0, xb = x1;
+      if (round) {
+        // Where the tile meets the disc: both are convex, so it is one stretch of x.
+        let first = null, last = null;
+        for (let x = x0; x <= x1 + 1e-9; x += 0.25) { const xx = Math.min(x, x1); if (open(xx)) { if (first === null) first = xx; last = xx; } }
+        if (first === null) continue;
+        const edge = (inn, out) => { for (let k = 0; k < 30; ++k) { const mid = (inn + out) / 2; if (open(mid)) inn = mid; else out = mid; } return inn; };
+        xa = first > x0 ? edge(first, first - 0.25) : x0;
+        xb = last < x1 ? edge(last, Math.min(x1, last + 0.25)) : x1;
+      }
+      let sx = 0, sy = 0, n = 0, all = 0;
+      for (let x = x0 + 1; x < x1; x += 2) for (let y = y0 + 1; y < y1; y += 2) { ++all; if (inside(x, y)) { sx += x; sy += y; ++n; } }
+      if (n < all * 0.01) continue;
+      let maxSpan = 0;
+      for (let k = 0; k <= 40; ++k) { const [a, b] = span(xa + (xb - xa) * k / 40); maxSpan = Math.max(maxSpan, b - a); }
+      pieces.push({name: String.fromCharCode(65 + r) + (c + 1), row: r, band: band(sx / n, sy / n), mask: rIn > 0, rot: 0,
+        centre: [sx / n, sy / n], fits: fitsBed(x1 - x0, y1 - y0),
+        holds: (x, y) => inside(x, y) && x > x0 + 2 && x < x1 - 2 && y > y0 + 2 && y < y1 - 2,
+        grid(step) {
+          const nu = Math.max(2, Math.ceil((xb - xa) / step) + 1), nv = Math.max(2, Math.ceil(maxSpan / step) + 1), N = nu * nv;
+          const X = new Float32Array(N), Y = new Float32Array(N);
+          for (let i = 0; i < nu; ++i) {
+            const x = xa + (xb - xa) * i / (nu - 1);
+            let [a, b] = span(x); if (b < a) a = b = (a + b) / 2;
+            for (let j = 0; j < nv; ++j) { X[j * nu + i] = x; Y[j * nu + i] = a + (b - a) * j / (nv - 1); }
+          }
+          return {nu, nv, wrap: false, X, Y};
+        }});
+    }
+    if (p.joiners) {
+      const ok = inside;
+      for (let r = 0; r < nRows; ++r) for (let c = 0; c + 1 < nCols; ++c) {
+        const [, x1, y0, y1] = tileBox(c, r), x = x1 + GAP / 2; seamBones(x, y0, x, y1, 1, 0, ok, r);
+      }
+      for (let r = 0; r + 1 < nRows; ++r) for (let c = 0; c < nCols; ++c) {
+        const [x0, x1, y0] = tileBox(c, r), y = y0 - GAP / 2; seamBones(x0, y, x1, y, 0, 1, ok, r);
+      }
+    }
+  } else {
+    // Rings, each cut into as few equal pieces as fit the bed, every other ring turned half a piece so the seams
+    // don't line up.
+    const nr = p.ringsN, w = (R - rIn) / nr, rings = [];
+    bandsN = nr;
+    for (let k = 0; k < nr; ++k) {
+      const r0 = rIn + k * w, r1 = r0 + w;
+      const g0 = k > 0 ? r0 + GAP / 2 : r0, g1 = k < nr - 1 ? r1 - GAP / 2 : r1;
+      let n = 1;
+      const size = n => {
+        if (n === 1) return [2 * g1, 2 * g1];
+        const span = 2 * Math.PI / n;
+        let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+        for (let q = 0; q <= 24; ++q) for (const r of [g0, g1]) {
+          const t = -span / 2 + span * q / 24, x = r * Math.sin(t), y = r * Math.cos(t);
+          lo = [Math.min(lo[0], x), Math.min(lo[1], y)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y)];
+        }
+        return [hi[0] - lo[0], hi[1] - lo[1]];
+      };
+      while (n < 200 && !fitsBed(...size(n))) ++n;
+      if (n === 1 && g0 > 0 && 2 * g1 > minBed) n = 2;
+      const span = 2 * Math.PI / n, a0 = Math.PI / 2 + (k % 2) * span / 2;
+      rings.push({r0, r1, g0, g1, n, span, a0});
+    }
+    const seamNear = (x, y) => {
+      const r = Math.hypot(x, y);
+      const ring = rings.find(q => r >= q.r0 && r <= q.r1);
+      if (!ring || ring.n === 1) return false;
+      const t = Math.atan2(y, x) - ring.a0, s = ((t % ring.span) + ring.span) % ring.span;
+      return Math.min(s, ring.span - s) * r < 1.5;
+    };
+    rings.forEach((q, k) => {
+      for (let j = 0; j < q.n; ++j) {
+        const t0 = q.a0 + j * q.span, t1 = t0 + q.span, tm = q.n === 1 ? -Math.PI / 2 : t0 + q.span / 2;
+        const rm = q.g0 === 0 && q.n === 1 ? 0 : (q.g0 + q.g1) / 2;
+        pieces.push({name: String.fromCharCode(65 + k) + (j + 1), row: k, band: nr > 1 ? k / (nr - 1) : 0, mask: false,
+          rot: q.n === 1 ? 0 : Math.PI / 2 - tm, centre: [rm * Math.cos(tm), rm * Math.sin(tm)], fits: true,
+          holds: (x, y) => {
+            const r = Math.hypot(x, y);
+            if (r < q.g0 + 2 || r > q.g1 - 2) return false;
+            if (q.n === 1) return true;
+            const s = ((Math.atan2(y, x) - t0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+            return s * r > 2 && (q.span - s) * r > 2 && s < q.span;
+          },
+          grid(step) {
+            const nv = Math.max(2, Math.ceil((q.g1 - q.g0) / step) + 1);
+            const nu = q.n === 1 ? Math.max(24, Math.ceil(2 * Math.PI * q.g1 / step)) : Math.max(2, Math.ceil(q.span * q.g1 / step) + 1);
+            const N = nu * nv, X = new Float32Array(N), Y = new Float32Array(N);
+            for (let j = 0; j < nv; ++j) {
+              const r = q.g0 + (q.g1 - q.g0) * j / (nv - 1);
+              // The cut edges keep GAP/2 off the seam line at every radius.
+              const off = q.n === 1 || r === 0 ? 0 : Math.asin(Math.min(1, GAP / 2 / r));
+              for (let i = 0; i < nu; ++i) {
+                const t = q.n === 1 ? q.a0 + 2 * Math.PI * i / nu : t0 + off + (q.span - 2 * off) * i / (nu - 1);
+                X[j * nu + i] = r * Math.cos(t); Y[j * nu + i] = r * Math.sin(t);
+              }
+            }
+            return {nu, nv, wrap: q.n === 1, X, Y};
+          }});
+      }
+    });
+    if (p.joiners) {
+      rings.forEach((q, k) => {
+        // Across the cuts in a ring.
+        const inRing = (x, y) => { const r = Math.hypot(x, y); return r > q.r0 + 1.2 && r < q.r1 - 1.2; };
+        if (q.n > 1) for (let j = 0; j < q.n; ++j) {
+          const t = q.a0 + j * q.span, c = Math.cos(t), s = Math.sin(t);
+          seamBones(q.r0 * c, q.r0 * s, q.r1 * c, q.r1 * s, -s, c, inRing, k);
+        }
+        // Across the seam to the next ring out, in the middle of each of its pieces (and its quarters on long ones).
+        if (k + 1 < nr) {
+          const o = rings[k + 1], ok = (x, y) => inside(x, y) && !seamNear(x, y);
+          for (let j = 0; j < o.n; ++j) {
+            const arc = o.span * q.r1, ts = arc >= 140 ? [0.25, 0.75] : [0.5];
+            for (const f of ts) {
+              let placed = false;
+              for (const shift of [0, 0.08, -0.08, 0.16, -0.16]) {
+                const t = o.a0 + (j + f + shift) * o.span, c = Math.cos(t), s = Math.sin(t), bx = q.r1 * c, by = q.r1 * s;
+                if (boneFits(bx, by, c, s, ok)) { bones.push({x: bx, y: by, dx: c, dy: s, owner: k}); placed = true; break; }
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+  const inBone = (b, x, y) => {
+    const ux = x - b.x, uy = y - b.y, along = Math.abs(ux * b.dx + uy * b.dy), across = Math.abs(-ux * b.dy + uy * b.dx);
+    return (along <= half && across <= JN) || Math.hypot(along - half, across) <= JR;
+  };
+
+  // One piece at sample spacing step: its parts, as it sits in the panel.
+  function tile(pc, step) {
+    const g = pc.grid(step), {nu, nv, X, Y} = g, N = nu * nv;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k < N; ++k) { x0 = Math.min(x0, X[k]); x1 = Math.max(x1, X[k]); y0 = Math.min(y0, Y[k]); y1 = Math.max(y1, Y[k]); }
+    const mine = bones.filter(b => b.x > x0 - 12 && b.x < x1 + 12 && b.y > y0 - 12 && b.y < y1 + 12);
+    // The name, where it misses the joiners and the edges.
+    let label = null;
+    if (p.labels) {
+      const mask = textMask(pc.name, Math.min(10, Math.max(5, (Math.min(x1 - x0, y1 - y0)) / 8)));
+      const [cx, cy] = pc.centre;
+      for (const [ox, oy] of [[0, 0], [0, 12], [0, -12], [12, 0], [-12, 0], [12, 12], [-12, -12], [12, -12], [-12, 12], [0, 24], [0, -24], [24, 0], [-24, 0]]) {
+        const lx = cx + ox, ly = cy + oy, hw = mask.w / 2 + 2, hh = mask.h / 2 + 2;
+        const corners = [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh], [0, 0], [0, hh], [0, -hh]].map(([u, v]) => [lx + u, ly + v]);
+        if (corners.every(([x, y]) => pc.holds(x, y) && !mine.some(b => inBone(b, x, y) || Math.hypot(x - b.x, y - b.y) < 14))) { label = {x: lx, y: ly, mask}; break; }
+      }
+    }
+    const top = new Float32Array(N), bot = new Float32Array(N);
+    let zmax = 0;
+    for (let k = 0; k < N; ++k) {
+      const x = X[k], y = Y[k];
+      if (pc.mask && x * x + y * y < rIn * rIn) continue;
+      top[k] = p.base + relief(x, y);
+      zmax = Math.max(zmax, top[k]);
+      let lo = 0;
+      for (const bn of mine) if (inBone(bn, x, y)) { lo = DEP; break; }
+      if (!lo && label && label.mask.at(x - label.x, y - label.y)) lo = LABEL;
+      bot[k] = lo;
+    }
+    const sheet = (t, b) => { const s = gridSheet(nu, nv, X, Y, t, b); s.wrap = g.wrap; return s; };
+    const nb = p.colour === 'bands' ? p.bands : 1, bi = Math.min(nb - 1, Math.floor(pc.band * nb * 0.9999));
+    const c1 = hexColour(p.c1), c2 = hexColour(p.c2);
+    let parts;
+    if (p.colour === 'twotone') {
+      const mid = new Float32Array(N), rel = new Float32Array(N), rb = new Float32Array(N);
+      for (let k = 0; k < N; ++k) {
+        if (top[k] === 0 && bot[k] === 0) continue;
+        mid[k] = Math.min(top[k], p.base);
+        if (top[k] - p.base > 0.05) { rel[k] = top[k]; rb[k] = p.base; } else rel[k] = rb[k] = p.base;
+      }
+      parts = [{name: pc.name + ' base', sheets: [sheet(mid, bot)], colour: c1},
+        {name: pc.name + ' relief', extruder: 2, sheets: [sheet(rel, rb)], colour: c2}];
+    } else {
+      parts = [{name: pc.name, extruder: p.colour === 'bands' ? bi + 1 : 0, sheets: [sheet(top, bot)], colour: nb > 1 ? mix(c1, c2, bi / (nb - 1)) : c1}];
+    }
+    return {name: pc.name, row: pc.row, parts, zmax, rot: pc.rot, fits: pc.fits};
+  }
+  // The joiners, laid out side by side.
+  function joiners(count) {
+    const L = half + PR, sheets = [], perRow = Math.max(1, Math.floor((printer.bed[0] - 20) / (2 * L + 4)));
+    for (let q = 0; q < count; ++q) {
+      const nu = Math.ceil(2 * L / 0.2) + 1, nv = Math.ceil(2 * PR / 0.2) + 1, N = nu * nv;
+      const X = new Float32Array(N), Y = new Float32Array(N), top = new Float32Array(N), bot = new Float32Array(N);
+      const ox = (q % perRow) * (2 * L + 4), oy = Math.floor(q / perRow) * (2 * PR + 4);
+      for (let j = 0; j < nv; ++j) for (let i = 0; i < nu; ++i) {
+        const x = -L + 2 * L * i / (nu - 1), y = -PR + 2 * PR * j / (nv - 1), k = j * nu + i;
+        X[k] = x + ox; Y[k] = y + oy;
+        const along = Math.abs(x), inP = (along <= half && Math.abs(y) <= PN) || Math.hypot(along - half, y) <= PR;
+        top[k] = inP ? PT : 0;
+      }
+      sheets.push(gridSheet(nu, nv, X, Y, top, bot));
+    }
+    return sheets;
+  }
+
+  return {PW, PH, R, rIn, round, pieces, tile, bones, joiners, bandsN, cutRings};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sliced wave: ribs across a wave, each printed flat, on two rails.
+function sliced(preview) {
+  const W = p.sW, n = p.ribs, pitch = W / n, T = p.ribT, H = p.sH, D = p.sD, TAU = 2 * Math.PI;
+  const yc = x => p.swing * Math.sin(TAU * p.waves * x / W + 0.3);
+  const hb = x => H / 2 * (0.7 + 0.3 * Math.sin(TAU * p.waves * 0.7 * x / W + 1.7));
+  const Dx = x => D * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(TAU * p.waves * 1.3 * x / W + 0.4)));
+  const RW = 5, RT = 3, TOOTH = 7, SLOT = T + 0.3;
+  const rails = [x => yc(x) - 0.45 * hb(x), x => yc(x) + 0.45 * hb(x)];
+  const xs = Array.from({length: n}, (_, k) => (k + 0.5) * pitch);
+  const c1 = hexColour(p.c1), c2 = hexColour(p.c2);
+  const nb = p.colour === 'bands' ? p.bands : p.colour === 'twotone' ? 2 : 1;
+  const ribBand = k => p.colour === 'twotone' ? k % 2 : Math.min(nb - 1, Math.floor(k / n * nb));
+  const ribColour = k => nb > 1 ? mix(c1, c2, ribBand(k) / (nb - 1)) : c1;
+
+  const ribs = [];
+  const step = preview ? 1.5 : 0.5;
+  for (let k = 0; k < n; ++k) {
+    const x = xs[k], ya = yc(x) - hb(x), yb = yc(x) + hb(x), Dk = Dx(x);
+    const d = y => 6 + (Dk - 6) * Math.pow(Math.max(0, Math.sin(Math.PI * (y - ya) / (yb - ya))), 0.7);
+    const notches = rails.map(f => { const slope = Math.abs((f(x + 0.5) - f(x - 0.5))), clr = 0.15 + slope * T / 2; return [f(x) - RW - clr, f(x) + RW + clr]; });
+    const ys = [];
+    for (let y = ya; y < yb; y += step) ys.push(y);
+    ys.push(yb);
+    for (const [a, b] of notches) ys.push(a, a + 0.01, b - 0.01, b);
+    ys.sort((a, b) => a - b);
+    const label = !preview && Dk > 14 ? {mask: textMask(String(k + 1), 5), y: yc(x), z: 9} : null;
+    const zs = [0, 3.14, 3.15];
+    for (let z = 3.6; z < 13; z += preview ? 2 : 0.4) zs.push(z);
+    for (let z = 13; z < D + 2; z += preview ? 3 : 1.5) zs.push(z);
+    zs.push(D + 2);
+    const nu = ys.length, nv = zs.length, N = nu * nv;
+    const X = new Float32Array(N), Y = new Float32Array(N), top = new Float32Array(N), bot = new Float32Array(N);
+    for (let i = 0; i < nu; ++i) {
+      const y = ys[i], dy = d(y);
+      for (let j = 0; j < nv; ++j) {
+        const z = Math.min(zs[j], dy), q = j * nu + i;
+        X[q] = y - ya; Y[q] = z;
+        const notch = z < 3.145 && notches.some(([a, b]) => y > a && y < b);
+        top[q] = notch ? 0 : T;
+        bot[q] = !notch && label && label.mask.at(-(y - label.y), z - label.z) ? 0.5 : 0;
+      }
+    }
+    // Flat, as it prints: along the rib, its depth, its thickness.
+    ribs.push({k, x, ya, len: yb - ya, depth: Math.max(...ys.map(d)), sheet: gridSheet(nu, nv, X, Y, top, bot), colour: ribColour(k), band: ribBand(k)});
+  }
+
+  // Rails, cut where a rib sits so each joint is bridged by a rib.
+  const bx = printer.bed[0] - 10, by = printer.bed[1] - 10;
+  const segs = [];
+  for (let s = 0; s < 2; ++s) {
+    const f = rails[s];
+    let from = 0;
+    while (from < n) {
+      let to = n;
+      const spanY = (a, b) => { let lo = Infinity, hi = -Infinity; for (let x = a; x <= b; x += 2) { lo = Math.min(lo, f(x) - RW); hi = Math.max(hi, f(x) + RW); } return hi - lo; };
+      const xa = from === 0 ? 0 : xs[from];
+      while (to > from + 1) {
+        const xb = to === n ? W : xs[to];
+        if (xb - xa <= bx && spanY(xa, xb) <= by) break;
+        --to;
+      }
+      segs.push({s, xa, xb: to === n ? W : xs[to], f});
+      from = to;
+    }
+  }
+  const rstep = preview ? 2 : 0.5;
+  const railSheet = seg => {
+    const xl = [];
+    for (let x = seg.xa; x < seg.xb; x += rstep) xl.push(x);
+    xl.push(seg.xb);
+    for (const x of xs) if (x - SLOT / 2 > seg.xa && x + SLOT / 2 < seg.xb) xl.push(x - SLOT / 2 - 0.005, x - SLOT / 2 + 0.005, x + SLOT / 2 - 0.005, x + SLOT / 2 + 0.005);
+    xl.sort((a, b) => a - b);
+    // Screw holes through every fourth tooth that is wide enough.
+    const holes = [];
+    if (pitch - SLOT >= 6) for (let k = 2; k < n - 1; k += 4) { const g = (k + 0.5) * pitch; if (g > seg.xa + 4 && g < seg.xb - 4) holes.push(g); }
+    const nu = xl.length, nv = preview ? 6 : 21, N = nu * nv;
+    const X = new Float32Array(N), Y = new Float32Array(N), top = new Float32Array(N), bot = new Float32Array(N);
+    for (let i = 0; i < nu; ++i) {
+      const x = xl[i], inSlot = xs.some(c => Math.abs(x - c) < SLOT / 2), fy = seg.f(x);
+      for (let j = 0; j < nv; ++j) {
+        const w = -RW + 2 * RW * j / (nv - 1), q = j * nu + i;
+        X[q] = x; Y[q] = fy + w;
+        top[q] = holes.some(g => Math.hypot(x - g, w) < 2.2) ? 0 : inSlot ? RT : TOOTH;
+      }
+    }
+    return {sheet: gridSheet(nu, nv, X, Y, top, bot), holes: holes.length};
+  };
+  return {W, H, D, n, pitch, ribs, segs, railSheet, yc, hb, totalH: 2 * p.swing + H};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What to show and what to add.
+function build(preview) {
+  const problems = [], minBed = Math.min(printer.bed[0], printer.bed[1]);
+  if (p.family === 'sliced') {
+    const s = sliced(preview), look = [], objects = [];
+    const wood = hexColour('#9a9a9a');
+    for (const r of s.ribs) look.push({sheets: [mapped(r.sheet, (u, v, w) => [r.x - p.ribT / 2 + w, u + r.ya, v])], colour: r.colour});
+    let holes = 0;
+    const railSheets = s.segs.map(seg => { const r = s.railSheet(seg); holes += r.holes; return {seg, sheet: r.sheet}; });
+    for (const {sheet} of railSheets) look.push({sheets: [sheet], colour: wood});
+    // Ribs packed onto plates, a row at a time.
+    const bx = printer.bed[0] - 8, by = printer.bed[1] - 8, gap = 4;
+    let plate = null, cx = 0, cy = 0, rowH = 0;
+    const plates = [];
+    for (const r of s.ribs) {
+      if (r.len > bx || r.depth > by) problems.push(`Rib ${r.k + 1} is ${f0(r.len)} × ${f0(r.depth)} mm, more than your bed.`);
+      if (!plate || cx + r.len > bx) { cx = 0; cy += rowH + (plate ? gap : 0); rowH = 0; }
+      if (!plate || cy + r.depth > by) { plate = {first: r.k, last: r.k, parts: []}; plates.push(plate); cx = 0; cy = 0; rowH = 0; }
+      plate.parts.push({name: `Rib ${r.k + 1}`, extruder: nb(r), sheets: [mapped(r.sheet, (u, v, w) => [u + cx, v + cy, w])]});
+      plate.last = r.k; cx += r.len + gap; rowH = Math.max(rowH, r.depth);
+    }
+    function nb(r) { return p.colour === 'one' ? 0 : r.band + 1; }
+    for (const pl of plates) objects.push({name: pl.first === pl.last ? `Rib ${pl.first + 1}` : `Ribs ${pl.first + 1}–${pl.last + 1}`, parts: pl.parts});
+    const railNo = [0, 0];
+    railSheets.forEach(({seg, sheet}) => objects.push({name: `${seg.s ? 'Upper' : 'Lower'} rail ${++railNo[seg.s]}`,
+      parts: [{name: 'Rail', sheets: [mapped(sheet, (x, y, z) => [x - seg.xa, y, z])]}]}));
+    if (problems.length > 3) problems.splice(3, problems.length - 3, '…');
+    const note = `${s.n} ribs on ${plates.length} plate${plates.length > 1 ? 's' : ''}, ${railSheets.length} rail pieces · ${f0(s.W)} × ${f0(s.totalH)} × ${f0(s.D)} mm on the wall` +
+      (holes ? ` · ${holes} screw holes` : '');
+    return {look, objects, problems, note};
+  }
+
+  const P = panel(), look = [], objects = [];
+  const big = Math.max(P.PW, P.PH), step = preview ? Math.max(0.8, big / 320) : 0.4;
+  let zmax = 0, count = 0, tooBig = 0;
+  for (const pc of P.pieces) {
+    if (!preview && p.which === 'row' && pc.row !== p.row - 1) continue;
+    const t = P.tile(pc, step);
+    ++count; zmax = Math.max(zmax, t.zmax); if (!t.fits) ++tooBig;
+    for (const q of t.parts) look.push({sheets: q.sheets, colour: q.colour});
+    if (preview) continue;
+    // Each piece is its own object, turned to lie square on the bed.
+    const c = Math.cos(t.rot), s = Math.sin(t.rot);
+    objects.push({name: 'Piece ' + t.name, parts: t.parts.map(q => ({name: q.name, extruder: q.extruder,
+      sheets: q.sheets.map(sh => mapped(sh, (x, y, z) => [x * c - y * s, x * s + y * c, z]))}))});
+  }
+  if (tooBig) problems.push(`The tiles don't fit your ${minBed} mm bed; make them ${minBed - 4} mm or less.`);
+  const rowBones = p.which === 'row' ? P.bones.filter(b => b.owner === p.row - 1) : P.bones;
+  if (!preview && rowBones.length) objects.push({name: 'Joiners', parts: [{name: 'Joiners', sheets: P.joiners(rowBones.length)}]});
+  if (zmax > printer.height) problems.push(`The relief stands ${f0(zmax)} mm tall, more than your printer's ${printer.height} mm.`);
+  const across = P.round ? `${f0(2 * P.R)} mm across` : `${f0(P.PW)} × ${f0(P.PH)} mm`;
+  const note = `${count} piece${count > 1 ? 's' : ''} · ${across} · up to ${f0(zmax)} mm deep` + (P.bones.length ? ` · ${P.bones.length} joiners` : '');
+  return {look, objects, problems, note};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  row.range = (lo, hi) => { for (const e of [range, box]) { e.min = lo; e.max = hi; } };
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+for (const [k, name] of Object.entries(STYLES)) $('styles').insertAdjacentHTML('beforeend', `<button data-style="${k}">${name}</button>`);
+for (const [k, name] of Object.entries(PATTERNS)) $('patterns').insertAdjacentHTML('beforeend', `<button data-pattern="${k}">${name}</button>`);
+$('colourModes').innerHTML = '<button data-colour="one">One colour</button><button data-colour="bands">Bands</button><button data-colour="twotone">Two-tone</button>';
+for (const name of Object.keys(PRESETS)) $('presets').insertAdjacentHTML('beforeend', `<button data-preset="${name}">${name}</button>`);
+seg('family', v => p.family = v); seg('style', v => p.style = v); seg('layout', v => p.layout = v); seg('pattern', v => p.pattern = v);
+seg('growth', v => p.growth = v); seg('shape', v => p.shape = v); seg('colour', v => p.colour = v); seg('bandby', v => p.bandBy = v);
+seg('which', v => p.which = v); seg('cut', v => p.cut = v);
+for (const b of document.querySelectorAll('[data-preset]')) b.onclick = () => {
+  const pr = PRESETS[b.dataset.preset];
+  Object.assign(p, {twist: 40, hole: 45, seed: 1}, pr);
+  for (const k of Object.keys(sliders)) sliders[k](p[k]);
+  $('c1').value = p.c1; $('c2').value = p.c2;
+  update();
+};
+
+const pat = $('patternSliders');
+slider(pat, 'sp', 'Spacing, mm', 6, 60, 1);
+slider(pat, 'size', 'Shape size', 0.4, 2, 0.05);
+slider(pat, 'H', 'Relief height', 2, 50, 1);
+slider(pat, 'twist', 'Twist, °', -90, 90, 1);
+slider(pat, 'seed', 'Variation', 1, 99, 1);
+const sz = $('sizeSliders');
+slider(sz, 'diam', 'Diameter, mm', 120, 1500, 10);
+slider(sz, 'cols', 'Tiles across', 1, 8, 1);
+slider(sz, 'rows', 'Tiles down', 1, 8, 1);
+slider(sz, 'tile', 'Tile size, mm', 40, 350, 1);
+slider(sz, 'hole', 'Hole, %', 15, 80, 1);
+slider(sz, 'ringsN', 'Rings', 1, 8, 1);
+slider(sz, 'base', 'Base, mm', 3, 8, 0.5);
+const sl = $('sliceSliders');
+slider(sl, 'sW', 'Width, mm', 150, 1500, 10);
+slider(sl, 'sH', 'Height, mm', 80, 350, 5);
+slider(sl, 'sD', 'Depth, mm', 25, 150, 1);
+slider(sl, 'ribs', 'Ribs', 8, 150, 1);
+slider(sl, 'ribT', 'Rib thickness', 2, 6, 0.1);
+slider(sl, 'waves', 'Waves', 0.5, 4, 0.1);
+slider(sl, 'swing', 'Swing, mm', 0, 150, 1);
+slider($('colourSliders'), 'bands', 'Colours', 2, 6, 1);
+slider($('addSliders'), 'row', 'Row', 1, 8, 1);
+$('joiners').onchange = () => { p.joiners = $('joiners').checked; update(); };
+$('labels').onchange = () => { p.labels = $('labels').checked; update(); };
+p.joiners = true; p.labels = true;
+$('c1').oninput = () => { p.c1 = $('c1').value; update(); };
+$('c2').oninput = () => { p.c2 = $('c2').value; update(); };
+$('back').onchange = update;
+
+// ---------------------------------------------------------------------------------------------------------------
+const viewer = new SharpViewer($('canvas'));
+viewer.pitch = 0.75; viewer.yaw = -0.35;
+let timer = 0;
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+function update() {
+  p.joiners = $('joiners').checked; p.labels = $('labels').checked; p.c1 = $('c1').value; p.c2 = $('c2').value;
+  const tiles = p.family === 'tiles';
+  on('family', p.family); on('style', p.style); on('layout', p.layout); on('pattern', p.pattern); on('growth', p.growth);
+  on('shape', p.shape); on('cut', p.cut); on('colour', p.colour); on('bandby', p.bandBy); on('which', p.which);
+  $('tilesBox').classList.toggle('hidden', !tiles);
+  $('slicedBox').classList.toggle('hidden', tiles);
+  $('layouts').classList.toggle('hidden', p.style === 'facets');
+  rows.twist.classList.toggle('hidden', !['vortex', 'flow', 'lean', 'wave'].includes(p.pattern));
+  rows.size.classList.toggle('hidden', ['cells', 'shards', 'facets', 'ripples'].includes(p.style));
+  rows.hole.classList.toggle('hidden', p.shape !== 'ring');
+  const ringCut = p.shape !== 'rect' && p.cut === 'rings';
+  $('cuts').classList.toggle('hidden', p.shape === 'rect');
+  rows.ringsN.classList.toggle('hidden', !ringCut);
+  for (const k of ['cols', 'rows']) rows[k].classList.toggle('hidden', p.shape !== 'rect');
+  rows.diam.classList.toggle('hidden', p.shape === 'rect');
+  rows.tile.classList.toggle('hidden', ringCut);
+  rows.bands.classList.toggle('hidden', p.colour !== 'bands');
+  $('bandBy').classList.toggle('hidden', p.colour !== 'bands' || !tiles);
+  document.querySelector('[data-which=row]').classList.toggle('hidden', !tiles);
+  if (!tiles && p.which === 'row') p.which = 'all';
+  rows.row.classList.toggle('hidden', !tiles || p.which !== 'row');
+  const nRows = ringCut ? p.ringsN : p.shape === 'rect' ? p.rows : Math.ceil(p.diam / p.tile - 1e-9);
+  rows.row.range(1, nRows); if (p.row > nRows) sliders.row(nRows);
+  rows.row.querySelector('label').textContent = ringCut ? 'Ring (A is the middle)' : 'Row (A is the top)';
+  document.querySelector('[data-which=row]').textContent = ringCut ? 'One ring' : 'One row of tiles';
+  const minBed = Math.min(printer.bed[0], printer.bed[1]), maxBed = Math.max(printer.bed[0], printer.bed[1]);
+  rows.tile.range(40, Math.max(40, minBed - 4));
+  rows.sH.range(80, Math.max(80, maxBed - 10)); rows.sD.range(25, Math.max(25, Math.min(150, minBed - 10)));
+  $('colourTip').textContent = p.colour === 'bands' ? (tiles ? 'Each tile is printed in one colour, its band\'s; the filaments go 1, 2, 3… from the first colour to the last.'
+      : 'The ribs go through the colours from left to right, filament 1, 2, 3…')
+    : p.colour === 'twotone' ? (tiles ? 'The base in filament 1 and the relief in filament 2, on every tile.' : 'Every other rib in filament 2.')
+    : '';
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  viewer.show(built.look, false, $('back').checked);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (!first) return;
+  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
