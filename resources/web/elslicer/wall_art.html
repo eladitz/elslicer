@@ -45,6 +45,10 @@
     <div class="seg"><button data-growth="out">Bigger outside</button><button data-growth="in">Bigger inside</button><button data-growth="even">Even</button></div>
     <div id="patternSliders"></div>
 
+    <div class="seg" id="builds"><button data-build="relief">One relief per tile</button><button data-build="pieces">Separate pieces</button></div>
+    <div class="seg" id="backings"><button data-backing="pegs">Backing with pegs</button><button data-backing="flat">Flat backing</button><button data-backing="none">No backing</button></div>
+    <p class="tip hidden" id="piecesTip">Each shape prints on its own. On a backing with pegs, each slots onto its own peg and only goes on facing the right way; on a flat backing, or straight onto a board or the wall, glue them on. They are grouped onto plates by colour, from the top row or the middle outward; neighbours differ only a little in size.</p>
+
     <h3>Shape and size</h3>
     <div class="seg"><button data-shape="rect">Rectangle</button><button data-shape="circle">Circle</button><button data-shape="ring">Ring</button></div>
     <div class="seg" id="cuts"><button data-cut="rings">Cut into rings</button><button data-cut="squares">Cut into squares</button></div>
@@ -93,7 +97,7 @@ let printer = {bed: [256, 256], height: 256, layer: 0.2};
 
 const p = {family: 'tiles', style: 'leaves', layout: 'spiral', pattern: 'bloom', growth: 'out', shape: 'circle',
   cols: 3, rows: 3, tile: 100, hole: 45, sp: 14, size: 1.1, H: 22, base: 4, twist: 40, seed: 1,
-  colour: 'bands', bands: 3, bandBy: 'centre', c1: '#4f7f4a', c2: '#c4df8f', which: 'all', row: 1, cut: 'rings', ringsN: 3, diam: 300,
+  colour: 'bands', bands: 3, bandBy: 'centre', c1: '#4f7f4a', c2: '#c4df8f', which: 'all', row: 1, cut: 'rings', ringsN: 3, diam: 300, build: 'relief', backing: 'pegs',
   sW: 600, sH: 180, sD: 70, ribs: 48, ribT: 3, waves: 1.5, swing: 40};
 
 const STYLES = {leaves: 'Leaves', cups: 'Cups', spikes: 'Spikes', fins: 'Fins', cells: 'Cells', shards: 'Shards', facets: 'Facets', ripples: 'Ripples'};
@@ -174,6 +178,7 @@ const GAP = 0.3;                // between tiles, mm
 const DEP = 1.8, JR = 3.8, JN = 1.8, JOFF = 6;     // joiner recesses on the back: depth, end radius, half the neck, end offset
 const PR = 3.5, PN = 1.5, PT = DEP - 0.3;          // the joiners themselves
 const LABEL = 0.6;               // depth of the names on the back
+const FL = 1.5, PEGH = 1.2, REC = 1.5, PCL = 0.25;  // separate pieces: floor under each, peg height, slot depth, room round the peg
 
 function panel() {
   const round = p.shape !== 'rect';
@@ -282,12 +287,18 @@ function panel() {
         const t = (u + 1) / 2; return o.h * Math.pow(1 - av, 0.8) * Math.pow(Math.sin(Math.PI * t), 0.5) * (0.35 + 0.65 * t); }
     }
   }
+  // The seeds by the cell they are in (shapes are listed in every cell they reach, seeds only in their own).
+  let seeds = hash;
+  if (WID[p.style]) {
+    seeds = new Map();
+    for (const o of shapes) { const key = cellOf(o.x) * 100003 + cellOf(o.y); let l = seeds.get(key); if (!l) seeds.set(key, l = []); l.push(o); }
+  }
   // The nearest seed and how far (x, y) is from the edge of its cell.
   function voronoi(x, y) {
     const ci = cellOf(x), cj = cellOf(y), cand = [];
     let best = null, bd = Infinity;
     for (let i = ci - 2; i <= ci + 2; ++i) for (let j = cj - 2; j <= cj + 2; ++j) {
-      const l = hash.get(i * 100003 + j); if (!l) continue;
+      const l = seeds.get(i * 100003 + j); if (!l) continue;
       for (const o of l) { const d = (x - o.x) ** 2 + (y - o.y) ** 2; cand.push(o, d); if (d < bd) { bd = d; best = o; } }
     }
     if (!best) return null;
@@ -377,6 +388,34 @@ function panel() {
     for (const t of ts) bones.push({x: x0 + (x1 - x0) * t / L, y: y0 + (y1 - y0) * t / L, dx, dy, owner});
   };
   const cutRings = round && p.cut === 'rings';
+  // Which row or ring of the backing a point is on.
+  const rowOf = (x, y) => cutRings ? Math.max(0, Math.min(p.ringsN - 1, Math.floor((Math.hypot(x, y) - rIn) / ((R - rIn) / p.ringsN))))
+    : Math.max(0, Math.min(nRows - 1, Math.floor((PH / 2 - y) / p.tile)));
+
+  // Separate pieces: each shape printed on its own, on a flat backing with a peg for each, keyed to the slot under
+  // the piece so it only goes on facing the right way.
+  const separate = p.build === 'pieces' && p.style !== 'ripples';
+  const frame = o => p.style === 'facets' ? [1, 0] : [o.c, o.s];
+  const centreOf = o => p.style === 'facets' ? [o.x + sp / 2, o.y + sp / 2] : [o.x, o.y];
+  const pegSize = o => WID[p.style] ? [Math.min(3, Math.max(1.5, o.A * 0.25)), Math.min(1.5, Math.max(0.9, o.B * 0.3))] : [2.5, 1.5];
+  const used = separate ? shapes.filter(o => inside(...centreOf(o))) : [];
+  const pegHash = new Map();
+  for (const o of used) {
+    const [cx, cy] = centreOf(o);
+    for (let i = cellOf(cx - 4); i <= cellOf(cx + 4); ++i) for (let j = cellOf(cy - 4); j <= cellOf(cy + 4); ++j) {
+      const key = i * 100003 + j; let l = pegHash.get(key); if (!l) pegHash.set(key, l = []); l.push(o);
+    }
+  }
+  const pegs = p.backing === 'pegs';
+  const pegAt = (x, y) => {
+    if (!pegs) return false;
+    const l = pegHash.get(cellOf(x) * 100003 + cellOf(y)); if (!l) return false;
+    for (const o of l) {
+      const [cx, cy] = centreOf(o), [fc, fs] = frame(o), [pa, pc] = pegSize(o), dx = x - cx, dy = y - cy;
+      if (Math.abs(dx * fc + dy * fs) <= pa && Math.abs(-dx * fs + dy * fc) <= pc) return true;
+    }
+    return false;
+  };
   let bandsN = nRows;
 
   if (!cutRings) {
@@ -543,7 +582,7 @@ function panel() {
     for (let k = 0; k < N; ++k) {
       const x = X[k], y = Y[k];
       if (pc.mask && x * x + y * y < rIn * rIn) continue;
-      top[k] = p.base + relief(x, y);
+      top[k] = p.base + (separate ? (pegAt(x, y) ? PEGH : 0) : relief(x, y));
       zmax = Math.max(zmax, top[k]);
       let lo = 0;
       for (const bn of mine) if (inBone(bn, x, y)) { lo = DEP; break; }
@@ -554,7 +593,9 @@ function panel() {
     const nb = p.colour === 'bands' ? p.bands : 1, bi = Math.min(nb - 1, Math.floor(pc.band * nb * 0.9999));
     const c1 = hexColour(p.c1), c2 = hexColour(p.c2);
     let parts;
-    if (p.colour === 'twotone') {
+    if (separate) {
+      parts = [{name: pc.name, extruder: p.colour === 'one' ? 0 : 1, sheets: [sheet(top, bot)], colour: p.colour === 'one' ? c1 : mix(c1, [0.12, 0.12, 0.13], 0.15)}];
+    } else if (p.colour === 'twotone') {
       const mid = new Float32Array(N), rel = new Float32Array(N), rb = new Float32Array(N);
       for (let k = 0; k < N; ++k) {
         if (top[k] === 0 && bot[k] === 0) continue;
@@ -568,6 +609,52 @@ function panel() {
     }
     return {name: pc.name, row: pc.row, parts, zmax, rot: pc.rot, fits: pc.fits};
   }
+  // The separate pieces: each in its own frame (along its direction), with where it sits and its colour.
+  function smallPieces(preview) {
+    const out = [], nb = p.colour === 'bands' ? p.bands : 1, c1 = hexColour(p.c1), c2 = hexColour(p.c2);
+    for (const o of used) {
+      const [cx, cy] = centreOf(o), [fc, fs] = frame(o), [pa, pc] = pegSize(o);
+      const U = WID[p.style] ? o.A : p.style === 'facets' ? sp / 2 : sp * 0.9, V = WID[p.style] ? o.B * 1.4 : U;
+      const step = preview ? Math.max(0.7, Math.min(U, V) / 6) : Math.max(0.25, Math.min(0.45, Math.min(U, V) / 12));
+      // Where this piece is, at z or null outside it.
+      const at = (u, v) => {
+        const x = cx + u * fc - v * fs, y = cy + u * fs + v * fc;
+        if (!inside(x, y)) return null;
+        let z;
+        if (p.style === 'facets') { if (Math.abs(u) > U - 0.2 || Math.abs(v) > V - 0.2) return null; z = relief(x, y); }
+        else {
+          const vo = voronoi(x, y); if (!vo || vo.o !== o || vo.e < 0.2) return null;
+          if (WID[p.style]) { z = one(o, x, y); if (z <= 0.02) return null; } else z = relief(x, y);
+        }
+        return z;
+      };
+      // A coarse look first, so the fine grid covers only the piece.
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      const cs = Math.max(step, Math.min(U, V) / 10);
+      for (let u = -U; u <= U + 1e-9; u += cs) for (let v = -V; v <= V + 1e-9; v += cs)
+        if (at(u, v) !== null) { a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+      if (a0 > a1) continue;
+      a0 = Math.max(-U, a0 - cs); a1 = Math.min(U, a1 + cs); b0 = Math.max(-V, b0 - cs); b1 = Math.min(V, b1 + cs);
+      const nu = Math.ceil((a1 - a0) / step) + 1, nv = Math.ceil((b1 - b0) / step) + 1, N = nu * nv;
+      const X = new Float32Array(N), Y = new Float32Array(N), top = new Float32Array(N), bot = new Float32Array(N);
+      let n = 0, u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, zmax = 0;
+      for (let j = 0; j < nv; ++j) for (let i = 0; i < nu; ++i) {
+        const u = a0 + (a1 - a0) * i / (nu - 1), v = b0 + (b1 - b0) * j / (nv - 1), k = j * nu + i;
+        X[k] = u; Y[k] = v;
+        const z = at(u, v);
+        if (z === null) continue;
+        top[k] = FL + z; zmax = Math.max(zmax, top[k]);
+        bot[k] = pegs && Math.abs(u) <= pa + PCL && Math.abs(v) <= pc + PCL ? REC : 0;
+        ++n; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+      }
+      if (n < 6) continue;
+      const bi = Math.min(nb - 1, Math.floor(band(cx, cy) * nb * 0.9999));
+      out.push({sheet: gridSheet(nu, nv, X, Y, top, bot), cx, cy, fc, fs, box: [u0, u1, v0, v1], zmax, row: rowOf(cx, cy),
+        band: bi, colour: p.colour === 'twotone' ? c2 : nb > 1 ? mix(c1, c2, bi / (nb - 1)) : c1});
+    }
+    return out;
+  }
+
   // The joiners, laid out side by side.
   function joiners(count) {
     const L = half + PR, sheets = [], perRow = Math.max(1, Math.floor((printer.bed[0] - 20) / (2 * L + 4)));
@@ -586,7 +673,7 @@ function panel() {
     return sheets;
   }
 
-  return {PW, PH, R, rIn, round, pieces, tile, bones, joiners, bandsN, cutRings};
+  return {PW, PH, R, rIn, round, pieces, tile, bones, joiners, bandsN, cutRings, separate, smallPieces};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -716,7 +803,7 @@ function build(preview) {
   const P = panel(), look = [], objects = [];
   const big = Math.max(P.PW, P.PH), step = preview ? Math.max(0.8, big / 320) : 0.4;
   let zmax = 0, count = 0, tooBig = 0;
-  for (const pc of P.pieces) {
+  for (const pc of P.separate && p.backing === 'none' ? [] : P.pieces) {
     if (!preview && p.which === 'row' && pc.row !== p.row - 1) continue;
     const t = P.tile(pc, step);
     ++count; zmax = Math.max(zmax, t.zmax); if (!t.fits) ++tooBig;
@@ -727,12 +814,39 @@ function build(preview) {
     objects.push({name: 'Piece ' + t.name, parts: t.parts.map(q => ({name: q.name, extruder: q.extruder,
       sheets: q.sheets.map(sh => mapped(sh, (x, y, z) => [x * c - y * s, x * s + y * c, z]))}))});
   }
+  let small = 0;
+  if (P.separate) {
+    const sp = P.smallPieces(preview).filter(q => preview || p.which === 'all' || q.row === p.row - 1);
+    small = sp.length;
+    for (const q of sp) {
+      zmax = Math.max(zmax, p.base + q.zmax);
+      look.push({sheets: [mapped(q.sheet, (u, v, z) => [q.cx + u * q.fc - v * q.fs, q.cy + u * q.fs + v * q.fc, z + p.base])], colour: q.colour});
+    }
+    if (!preview) {
+      // Onto plates, a colour at a time, in order from the first row or the middle outward.
+      const bx = printer.bed[0] - 8, by = printer.bed[1] - 8, gap = 2.5, noun = STYLES[p.style];
+      let num = 0;
+      const bands = [...new Set(sp.map(q => q.band))].sort((a, b) => a - b);
+      for (const bnd of bands) {
+        let plate = null, x = 0, y = 0, rowH = 0;
+        const flush = () => { if (plate && plate.sheets.length) objects.push({name: `${noun} ${plate.first}–${num}`, parts: [{name: noun, extruder: p.colour === 'bands' ? bnd + 1 : p.colour === 'twotone' ? 2 : 0, sheets: plate.sheets}]}); };
+        for (const q of sp.filter(q => q.band === bnd).sort((a, b) => a.row - b.row || Math.hypot(a.cx, a.cy) - Math.hypot(b.cx, b.cy))) {
+          const [u0, u1, v0, v1] = q.box, w = u1 - u0, h = v1 - v0;
+          if (!plate || x + w > bx) { x = 0; y += rowH + (plate ? gap : 0); rowH = 0; }
+          if (!plate || y + h > by) { flush(); plate = {first: num + 1, sheets: []}; x = 0; y = 0; rowH = 0; }
+          plate.sheets.push(Lamp.moved([q.sheet], x - u0, y - v0, 0)[0]);
+          ++num; x += w + gap; rowH = Math.max(rowH, h);
+        }
+        flush();
+      }
+    }
+  }
   if (tooBig) problems.push(`The tiles don't fit your ${minBed} mm bed; make them ${minBed - 4} mm or less.`);
-  const rowBones = p.which === 'row' ? P.bones.filter(b => b.owner === p.row - 1) : P.bones;
+  const rowBones = P.separate && p.backing === 'none' ? [] : p.which === 'row' ? P.bones.filter(b => b.owner === p.row - 1) : P.bones;
   if (!preview && rowBones.length) objects.push({name: 'Joiners', parts: [{name: 'Joiners', sheets: P.joiners(rowBones.length)}]});
   if (zmax > printer.height) problems.push(`The relief stands ${f0(zmax)} mm tall, more than your printer's ${printer.height} mm.`);
   const across = P.round ? `${f0(2 * P.R)} mm across` : `${f0(P.PW)} × ${f0(P.PH)} mm`;
-  const note = `${count} piece${count > 1 ? 's' : ''} · ${across} · up to ${f0(zmax)} mm deep` + (P.bones.length ? ` · ${P.bones.length} joiners` : '');
+  const note = (small ? `${small} ${STYLES[p.style].toLowerCase()}` + (count ? ` on ${count} backing piece${count > 1 ? 's' : ''}` : ', no backing') : `${count} piece${count > 1 ? 's' : ''}`) + ` · ${across} · up to ${f0(zmax)} mm deep` + (rowBones.length ? ` · ${rowBones.length} joiners` : '');
   return {look, objects, problems, note};
 }
 
@@ -759,10 +873,10 @@ $('colourModes').innerHTML = '<button data-colour="one">One colour</button><butt
 for (const name of Object.keys(PRESETS)) $('presets').insertAdjacentHTML('beforeend', `<button data-preset="${name}">${name}</button>`);
 seg('family', v => p.family = v); seg('style', v => p.style = v); seg('layout', v => p.layout = v); seg('pattern', v => p.pattern = v);
 seg('growth', v => p.growth = v); seg('shape', v => p.shape = v); seg('colour', v => p.colour = v); seg('bandby', v => p.bandBy = v);
-seg('which', v => p.which = v); seg('cut', v => p.cut = v);
+seg('which', v => p.which = v); seg('cut', v => p.cut = v); seg('build', v => p.build = v); seg('backing', v => p.backing = v);
 for (const b of document.querySelectorAll('[data-preset]')) b.onclick = () => {
   const pr = PRESETS[b.dataset.preset];
-  Object.assign(p, {twist: 40, hole: 45, seed: 1}, pr);
+  Object.assign(p, {twist: 40, hole: 45, seed: 1, build: p.build}, pr);
   for (const k of Object.keys(sliders)) sliders[k](p[k]);
   $('c1').value = p.c1; $('c2').value = p.c2;
   update();
@@ -808,7 +922,7 @@ function update() {
   p.joiners = $('joiners').checked; p.labels = $('labels').checked; p.c1 = $('c1').value; p.c2 = $('c2').value;
   const tiles = p.family === 'tiles';
   on('family', p.family); on('style', p.style); on('layout', p.layout); on('pattern', p.pattern); on('growth', p.growth);
-  on('shape', p.shape); on('cut', p.cut); on('colour', p.colour); on('bandby', p.bandBy); on('which', p.which);
+  on('shape', p.shape); on('cut', p.cut); on('build', p.build); on('backing', p.backing); on('colour', p.colour); on('bandby', p.bandBy); on('which', p.which);
   $('tilesBox').classList.toggle('hidden', !tiles);
   $('slicedBox').classList.toggle('hidden', tiles);
   $('layouts').classList.toggle('hidden', p.style === 'facets');
@@ -816,6 +930,10 @@ function update() {
   rows.size.classList.toggle('hidden', ['cells', 'shards', 'facets', 'ripples'].includes(p.style));
   rows.hole.classList.toggle('hidden', p.shape !== 'ring');
   const ringCut = p.shape !== 'rect' && p.cut === 'rings';
+  $('builds').classList.toggle('hidden', p.style === 'ripples');
+  const sep = p.build === 'pieces' && p.style !== 'ripples';
+  $('piecesTip').classList.toggle('hidden', !sep);
+  $('backings').classList.toggle('hidden', !sep);
   $('cuts').classList.toggle('hidden', p.shape === 'rect');
   rows.ringsN.classList.toggle('hidden', !ringCut);
   for (const k of ['cols', 'rows']) rows[k].classList.toggle('hidden', p.shape !== 'rect');
@@ -833,7 +951,9 @@ function update() {
   const minBed = Math.min(printer.bed[0], printer.bed[1]), maxBed = Math.max(printer.bed[0], printer.bed[1]);
   rows.tile.range(40, Math.max(40, minBed - 4));
   rows.sH.range(80, Math.max(80, maxBed - 10)); rows.sD.range(25, Math.max(25, Math.min(150, minBed - 10)));
-  $('colourTip').textContent = p.colour === 'bands' ? (tiles ? 'Each tile is printed in one colour, its band\'s; the filaments go 1, 2, 3… from the first colour to the last.'
+  $('colourTip').textContent = tiles && sep ? (p.colour === 'bands' ? 'Each shape takes its band\'s colour, filaments 1, 2, 3… from the first colour to the last; each plate holds one colour. The backing is in filament 1.'
+      : p.colour === 'twotone' ? 'The backing in filament 1 and the shapes in filament 2.' : '')
+    : p.colour === 'bands' ? (tiles ? 'Each tile is printed in one colour, its band\'s; the filaments go 1, 2, 3… from the first colour to the last.'
       : 'The ribs go through the colours from left to right, filament 1, 2, 3…')
     : p.colour === 'twotone' ? (tiles ? 'The base in filament 1 and the relief in filament 2, on every tile.' : 'Every other rib in filament 2.')
     : '';
