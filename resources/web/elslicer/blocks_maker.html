@@ -55,8 +55,8 @@
 
   <div id="calibBox" class="hidden">
     <h3>Fit test</h3>
-    <p class="tip">Fifteen small plates in three rows, numbered 1 to 5 on top. Print them, then try each against bricks you already have:</p>
-    <p class="tip"><b>Studs</b> (solid underneath): press a brick onto each. <b>Walls</b> (1 × 4): press each onto a plate. <b>Tubes</b> (2 × 3): press each onto a plate. Pick the number in each row that clicks on firmly and still comes off by hand.</p>
+    <p class="tip">One piece: fifteen small samples in three rows, numbered 1 to 5 on top and joined by thin bridges. Print it, then try each against bricks you already have:</p>
+    <p class="tip"><b>Studs</b> (the back row, solid underneath): press a brick onto each. <b>Walls</b> (1 × 4, the middle row) and <b>Tubes</b> (2 × 3, the front row): press each onto a plate no bigger than the sample, so it doesn't catch the next one too; or snap the sample off. Pick the number in each row that clicks on firmly and still comes off by hand.</p>
     <div id="picks"></div>
     <p class="tip" id="pickNote"></p>
     <p class="tip">If 1 or 5 was best, print the test again: it is made around what you picked, so the best is in the middle next time.</p>
@@ -385,26 +385,40 @@ function baseplate(d) {
 // The fit test: three rows of five, numbered on top, each a step of 0.1 mm round the fit it was made from.
 const ROWS = [['stud', 'Studs', 'Stud fit'], ['wall', 'Walls', 'Wall fit'], ['tube', 'Tubes', 'Tube fit']];
 const centre = () => ({stud: fit.stud, wall: fit.wall, tube: fit.tube});
+// One piece: the fifteen samples on the stud grid, a stud apart, joined by thin bridges at roof height. The bridges
+// pass over the studs of a plate below, so each sample still clicks onto one, and snap off if one is in the way.
+// From the front: tubes (2 × 3, hollow), walls (1 × 4, hollow), studs (2 × 3, solid underneath), each column a
+// number from 1 to 5.
 function calibration() {
-  const objects = [], c = centre();
-  for (const [key, , name] of ROWS)
-    for (let k = 1; k <= 5; ++k) {
-      const d = dims({...fit, [key]: c[key] + (k - 3) * 0.1});
-      let sheets;
-      if (key === 'stud') sheets = [...cellBlock(2, 3, all, {d, H: PL, hollow: false, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)];
-      else if (key === 'wall') sheets = [...cellBlock(4, 1, all, {d, H: PL, hollow: true, stud: i => i < 3}), ...digit(k, 3.5 * P, P / 2, PL)];
-      else sheets = [...cellBlock(2, 3, all, {d, H: PL, hollow: true, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)];
-      objects.push({name: `${name} ${k}`, parts: [{name: `${name} ${k}`, sheets}], row: key});
-    }
-  return objects;
+  const c = centre(), rows = {tube: [], wall: [], stud: []}, bridges = [];
+  const at = (sheets, cx, cy) => Lamp.moved(sheets, cx * P, cy * P, 0);
+  const dk = (key, k) => dims({...fit, [key]: c[key] + (k - 3) * 0.1});
+  const bridge = (x0, x1, y0, y1) => bridges.push(Lamp.box(x0, x1, y0, y1, PL - T, PL - 0.02));
+  const b = 0.8, into = 0.6;
+  for (let k = 1; k <= 5; ++k) {
+    const x = 3 * (k - 1);
+    rows.tube.push(...at([...cellBlock(2, 3, all, {d: dk('tube', k), H: PL, hollow: true, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)], x, 0));
+    rows.wall.push(...at([...cellBlock(1, 4, all, {d: dk('wall', k), H: PL, hollow: true, stud: (i, j) => j < 3}), ...digit(k, P / 2, 3.5 * P, PL)], x, 4));
+    rows.stud.push(...at([...cellBlock(2, 3, all, {d: dk('stud', k), H: PL, hollow: false, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)], x, 9));
+    // Up the column: tubes to walls, walls to studs.
+    const cx = (x + 0.5) * P;
+    bridge(cx - b, cx + b, 3 * P - S - into, 4 * P + S + into);
+    bridge(cx - b, cx + b, 8 * P - S - into, 9 * P + S + into);
+    // Across to the next column, in the tube and stud rows.
+    if (k < 5) for (const cy of [1.5 * P, 10.5 * P]) bridge((x + 2) * P - S - into, (x + 3) * P + S + into, cy - b, cy + b);
+  }
+  return {rows, bridges};
 }
 
 function build() {
   const d = dims(fit), problems = [];
   if (p.kind === 'calib') {
-    const objects = calibration();
-    return {objects, look: objects, problems, grid: true,
-      note: 'Fifteen small plates. Print at your usual settings for bricks, with the same filament you will use for them: fit changes with the filament.'};
+    const {rows, bridges} = calibration(), sheets = [...rows.tube, ...rows.wall, ...rows.stud, ...bridges];
+    const look = {name: 'Fit test', parts: ['tube', 'wall', 'stud'].map(k => ({name: k, sheets: rows[k], colour: ROW_COLOURS[k]}))
+      .concat([{name: 'bridges', sheets: bridges, colour: [0.6, 0.6, 0.62]}])};
+    if (14 * P > printer.bed[0] || 12 * P > printer.bed[1]) problems.push('The fit test is 112 × 96 mm, bigger than the bed.');
+    return {objects: [{name: 'Fit test', parts: [{name: 'Fit test', sheets}]}], look: [look], problems,
+      note: 'One piece, 112 × 96 mm. Print it at your usual settings for bricks, in the filament you will use for them: the fit changes with the filament.'};
   }
   let r;
   switch (p.kind) {
@@ -625,13 +639,11 @@ function render() {
   try { built = build(); }
   catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
   const shown = [], gap = 6, flip = $('under').checked;
-  let x = 0, y = 0, rowKey = null;
+  let x = 0, y = 0;
   for (const o of built.look) {
     const sheets = o.parts.flatMap(q => q.sheets), [lo, hi] = Lamp.bounds(sheets);
-    // The fit test's rows, one under another.
-    if (built.grid && o.row !== rowKey) { y = (rowKey ? y - gap : 0) - (hi[1] - lo[1]); x = 0; rowKey = o.row; }
     o.parts.forEach((q, k) => shown.push({sheets: Lamp.moved(q.sheets, x - lo[0], y - lo[1], 0),
-      colour: built.grid ? ROW_COLOURS[o.row] : COLOURS[Math.min(k, 1)]}));
+      colour: q.colour || COLOURS[Math.min(k, 1)]}));
     x += hi[0] - lo[0] + gap;
   }
   viewer.show(shown, false, flip);
