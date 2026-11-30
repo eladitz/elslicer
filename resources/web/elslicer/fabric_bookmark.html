@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fabric Bookmarks</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; flex-wrap: wrap; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .text { width: 100%; box-sizing: border-box; padding: 6px 8px; margin: 4px 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas#canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.steps { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+  ol.steps b { color: var(--text, #e8e8ea); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Fabric Bookmarks</h1>
+  <p class="sub" style="margin-bottom:8px">Bookmarks printed onto tulle: the design is trapped in the fabric, and the fabric between the lines stays see-through.</p>
+
+  <h3>Design</h3>
+  <div class="grid" id="motifs"></div>
+  <div id="pictureBox" class="hidden">
+    <div class="seg"><button id="pick">Choose a picture…</button></div>
+    <div class="seg"><button data-picmode="outline">Outlines</button><button data-picmode="fill">Filled</button></div>
+    <p class="tip" id="pictureName">No picture yet. Line drawings and silhouettes work best.</p>
+  </div>
+  <div id="motifSliders"></div>
+
+  <h3>Words</h3>
+  <input class="text" id="words" type="text" maxlength="40" placeholder="Words on it (or leave empty)">
+  <div class="seg"><button data-place="down">Along it</button><button data-place="bottom">Across the bottom</button></div>
+
+  <h3>Shape</h3>
+  <div class="seg"><button data-shape="rounded">Rounded</button><button data-shape="arch">Arch</button><button data-shape="point">Point</button><button data-shape="ribbon">Ribbon</button></div>
+  <div id="shapeSliders"></div>
+  <div class="seg"><button data-border="line">Border</button><button data-border="double">Double border</button><button data-border="none">No border</button></div>
+  <label class="check"><input type="checkbox" id="tassel" checked> A ring for a tassel at the top</label>
+
+  <h3>Layers</h3>
+  <div id="layerSliders"></div>
+  <p class="tip" id="layerTip"></p>
+
+  <h3>Colour</h3>
+  <div class="seg"><button data-colour="one">One colour</button><button data-colour="two">Different on top</button></div>
+  <div class="colours"><span id="c1Label">Filament</span><input type="color" id="c1" value="#d9b45a"><span id="c2Label">On top</span><input type="color" id="c2" value="#f4e9c8"><span>Fabric</span><input type="color" id="cf" value="#1e2340"></div>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+  <label class="check"><input type="checkbox" id="vary" checked> A different variation on each</label>
+
+  <h3>Printing on fabric</h3>
+  <ol class="steps" id="steps"></ol>
+
+  <h3>Preview</h3>
+  <label class="check"><input type="checkbox" id="showFabric" checked> Show the fabric</label>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="studioview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+let picture = null;
+
+const MOTIFS = {moon: 'Moon and stars', castle: 'Castle', tree: 'Tree of life', butterflies: 'Butterflies', scales: 'Dragon scales',
+  celtic: 'Celtic knot', mandala: 'Mandala', feather: 'Feather', web: 'Spider web', snow: 'Snowflakes', fern: 'Fern', lace: 'Bubble lace',
+  words: 'Only words', picture: 'Your picture'};
+// What each design starts with: its shape, words and colours.
+const LOOKS = {
+  moon: {shape: 'arch', c1: '#d9b45a', c2: '#f4e9c8', cf: '#1e2340', words: ''},
+  castle: {shape: 'arch', c1: '#c9c9d4', c2: '#f2f2f7', cf: '#2a1f3d', words: ''},
+  tree: {shape: 'rounded', c1: '#6b8f4e', c2: '#c8dca0', cf: '#efe6d2', words: ''},
+  butterflies: {shape: 'ribbon', c1: '#3c6e91', c2: '#9fd0ee', cf: '#f3eef4', words: ''},
+  scales: {shape: 'point', c1: '#2f7d5b', c2: '#a7e3c1', cf: '#141a16', words: ''},
+  celtic: {shape: 'rounded', c1: '#a6782f', c2: '#e3c27a', cf: '#16301f', words: ''},
+  mandala: {shape: 'arch', c1: '#b04a6f', c2: '#f3b6c8', cf: '#f6efe8', words: ''},
+  feather: {shape: 'point', c1: '#3b3b44', c2: '#a9a9b8', cf: '#e9e4da', words: ''},
+  web: {shape: 'arch', c1: '#e8e8ec', c2: '#ffffff', cf: '#121214', words: ''},
+  snow: {shape: 'rounded', c1: '#8fc3e8', c2: '#ffffff', cf: '#1a2a44', words: ''},
+  fern: {shape: 'point', c1: '#4f7a3a', c2: '#b7d98f', cf: '#f1ecdf', words: ''},
+  lace: {shape: 'ribbon', c1: '#efe9e1', c2: '#ffffff', cf: '#5a1d2e', words: ''},
+  words: {shape: 'rounded', c1: '#2b2b30', c2: '#6a6a74', cf: '#efe6d2', words: 'Just one more chapter'},
+  picture: {shape: 'rounded', c1: '#2b2b30', c2: '#6a6a74', cf: '#efe6d2', words: ''},
+};
+const DEFAULTS = {motif: 'moon', shape: 'arch', W: 50, L: 170, border: 'line', bw: 2.4, lw: 1.2, density: 1, seed: 1, place: 'down',
+  under: 2, over: 3, picMode: 'outline', colour: 'one', count: 1, thr: 0.5, invert: 0, words: '', c1: '#d9b45a', c2: '#f4e9c8', cf: '#1e2340'};
+const p = {...DEFAULTS};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small tools.
+function rng(seed) {
+  let a = (seed * 2654435761) >>> 0 || 1;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+// A sheet over a grid of points, with the front and back heights at each; where they meet there is nothing.
+function gridSheet(nu, nv, X, Y, top, bot) {
+  const n = nu * nv, pos = new Float32Array(6 * n);
+  for (let k = 0; k < n; ++k) {
+    pos[3 * k] = X[k]; pos[3 * k + 1] = Y[k]; pos[3 * k + 2] = top[k];
+    pos[3 * (n + k)] = X[k]; pos[3 * (n + k) + 1] = Y[k]; pos[3 * (n + k) + 2] = bot[k];
+  }
+  return {nu, nv, wrap: false, pos};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The drawing. Everything is drawn in millimetres on a canvas, white where there is filament, with the bookmark's top
+// left corner at (0, 0) and y going down.
+const RES = 10, PAD = 1;
+
+// The bookmark's outline.
+function outline(g, W, L, shape) {
+  const r = Math.min(6, W / 6);
+  g.beginPath();
+  if (shape === 'arch') {
+    // A pointed arch on top: two arcs of radius W meeting at the top centre.
+    const h = W * Math.sqrt(3) / 2;
+    g.moveTo(0, h);
+    g.arc(W, h, W, Math.PI, Math.PI * 4 / 3);
+    g.arc(0, h, W, Math.PI * 5 / 3, 0);
+    g.lineTo(W, L - r); g.arcTo(W, L, W - r, L, r); g.lineTo(r, L); g.arcTo(0, L, 0, L - r, r);
+  } else if (shape === 'point') {
+    g.moveTo(0, r); g.arcTo(0, 0, r, 0, r); g.lineTo(W - r, 0); g.arcTo(W, 0, W, r, r);
+    g.lineTo(W, L - W * 0.45); g.lineTo(W / 2, L); g.lineTo(0, L - W * 0.45);
+  } else if (shape === 'ribbon') {
+    g.moveTo(0, r); g.arcTo(0, 0, r, 0, r); g.lineTo(W - r, 0); g.arcTo(W, 0, W, r, r);
+    g.lineTo(W, L); g.lineTo(W / 2, L - W * 0.38); g.lineTo(0, L);
+  } else {
+    g.moveTo(0, r); g.arcTo(0, 0, r, 0, r); g.lineTo(W - r, 0); g.arcTo(W, 0, W, r, r);
+    g.lineTo(W, L - r); g.arcTo(W, L, W - r, L, r); g.lineTo(r, L); g.arcTo(0, L, 0, L - r, r);
+  }
+  g.closePath();
+}
+// How far down the bookmark the straight sides start, and where its bottom end begins to narrow.
+const topOf = (W, shape) => shape === 'arch' ? W * 0.62 : 0;
+const bottomOf = (W, L, shape) => shape === 'point' ? L - W * 0.45 : shape === 'ribbon' ? L - W * 0.38 : L;
+
+// A five-pointed star, filled.
+function star(g, x, y, r, a = -Math.PI / 2) {
+  g.beginPath();
+  for (let i = 0; i < 10; ++i) { const t = a + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; g.lineTo(x + q * Math.cos(t), y + q * Math.sin(t)); }
+  g.closePath(); g.fill();
+}
+const dot = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill(); };
+const ring = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.stroke(); };
+const line = (g, pts) => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+const erase = (g, f) => { g.save(); g.globalCompositeOperation = 'destination-out'; f(); g.restore(); };
+
+// A crescent moon, filled: a disc with a smaller one taken out.
+function crescent(g, x, y, r, a = 0.6) {
+  dot(g, x, y, r);
+  erase(g, () => dot(g, x + r * 0.42 * Math.cos(a), y - r * 0.42 * Math.sin(a), r * 0.86));
+}
+// A field of stars, kept off the given circles, with a constellation joining some of them.
+function starField(g, b, lw, rnd, n, avoid = []) {
+  const stars = [];
+  for (let t = 0; t < n * 30 && stars.length < n; ++t) {
+    const x = b.x0 + rnd() * (b.x1 - b.x0), y = b.y0 + rnd() * (b.y1 - b.y0), r = 1.1 + Math.pow(rnd(), 2.5) * 2.6;
+    if (avoid.some(([ax, ay, ar]) => Math.hypot(x - ax, y - ay) < ar + r + 1)) continue;
+    if (stars.some(s => Math.hypot(x - s[0], y - s[1]) < r + s[2] + 2)) continue;
+    stars.push([x, y, r]);
+  }
+  // The constellation: the brightest few, in order down the page.
+  const bright = stars.filter(s => s[2] > 2).sort((a, c) => a[1] - c[1]).slice(0, 6);
+  g.save(); g.lineWidth = Math.max(0.8, lw * 0.75);
+  if (bright.length > 2) line(g, bright.map(s => [s[0], s[1]]));
+  g.restore();
+  for (const [x, y, r] of stars) r < 1.5 ? dot(g, x, y, Math.max(0.6, lw * 0.6)) : star(g, x, y, r, -Math.PI / 2 + (rnd() - 0.5) * 0.4);
+}
+
+const MOTIF_DRAW = {
+  moon(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, r = w * 0.3, x = b.x0 + w * 0.58, y = b.y0 + r + 2;
+    crescent(g, x, y, r);
+    starField(g, b, lw, rnd, Math.round((b.x1 - b.x0) * (b.y1 - b.y0) / 160 * p.density), [[x, y, r]]);
+  },
+  castle(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, ground = b.y1 - 1.5, cx = (b.x0 + b.x1) / 2;
+    // Towers: [centre, width, top], drawn back to front.
+    const towers = [[cx, w * 0.3, ground - h * 0.42], [b.x0 + w * 0.17, w * 0.22, ground - h * 0.28], [b.x1 - w * 0.17, w * 0.22, ground - h * 0.3]];
+    const wallTop = ground - h * 0.17;
+    erase(g, () => g.fillRect(b.x0, wallTop - 2, w, ground - wallTop + 2));
+    line(g, [[b.x0, ground], [b.x1, ground]]);
+    line(g, [[b.x0 + w * 0.06, wallTop], [b.x1 - w * 0.06, wallTop]]);
+    // Battlements along the wall.
+    const tooth = Math.max(lw * 2.2, 2.6);
+    for (let x = b.x0 + w * 0.06; x + tooth <= b.x1 - w * 0.06; x += tooth * 2) g.fillRect(x, wallTop - tooth * 0.8, tooth, tooth * 0.8 + lw / 2);
+    for (const [tx, tw, top] of towers) {
+      const x0 = tx - tw / 2, x1 = tx + tw / 2;
+      erase(g, () => g.fillRect(x0, top - tw * 0.95, tw, ground - top + tw));
+      line(g, [[x0, ground], [x0, top], [x1, top], [x1, ground]]);
+      // A pointed roof and a flag.
+      line(g, [[x0 - tw * 0.12, top], [tx, top - tw * 0.95], [x1 + tw * 0.12, top]]);
+      line(g, [[tx, top - tw * 0.95], [tx, top - tw * 1.35]]);
+      g.beginPath(); g.moveTo(tx, top - tw * 1.35); g.lineTo(tx + tw * 0.32, top - tw * 1.25); g.lineTo(tx, top - tw * 1.15); g.closePath(); g.fill();
+      // Arched windows.
+      const ww = Math.max(2.4, tw * 0.22);
+      for (let y = top + ww * 1.6; y + ww * 2.2 < wallTop - 2; y += ww * 3.2) {
+        g.beginPath(); g.moveTo(tx - ww / 2, y + ww * 1.8); g.lineTo(tx - ww / 2, y + ww / 2); g.arc(tx, y + ww / 2, ww / 2, Math.PI, 0); g.lineTo(tx + ww / 2, y + ww * 1.8); g.closePath(); g.stroke();
+      }
+    }
+    // The gate.
+    const gw = w * 0.16;
+    g.beginPath(); g.moveTo(cx - gw / 2, ground); g.lineTo(cx - gw / 2, ground - gw * 0.8); g.arc(cx, ground - gw * 0.8, gw / 2, Math.PI, 0); g.lineTo(cx + gw / 2, ground); g.stroke();
+    // The sky.
+    const skyB = {...b, y1: towers[0][2] - towers[0][1] * 1.5};
+    if (skyB.y1 - skyB.y0 > 15) {
+      const r = w * 0.18, mx = b.x0 + w * 0.7, my = b.y0 + r + 2;
+      crescent(g, mx, my, r);
+      starField(g, skyB, lw, rnd, Math.round(w * (skyB.y1 - skyB.y0) / 150 * p.density), [[mx, my, r]]);
+    }
+  },
+  tree(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, base = b.y1 - h * 0.22;
+    const depth = Math.round(5 + p.density * 2);
+    const branch = (x, y, a, len, d, width) => {
+      const x1 = x + len * Math.cos(a), y1 = y + len * Math.sin(a);
+      g.lineWidth = Math.max(lw, width);
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len * 0.5 * Math.cos(a + 0.25), y + len * 0.5 * Math.sin(a + 0.25), x1, y1); g.stroke();
+      if (d === 0) { g.lineWidth = lw; ring(g, x1, y1, Math.max(lw * 1.1, 1.4)); return; }
+      const n = d > depth - 2 ? 2 : 2 + (rnd() < 0.3 ? 1 : 0);
+      for (let k = 0; k < n; ++k) {
+        const spread = 0.42 + rnd() * 0.25, aa = a + (n === 2 ? (k ? spread : -spread) : (k - 1) * spread);
+        branch(x1, y1, aa, len * (0.7 + rnd() * 0.1), d - 1, width * 0.7);
+      }
+    };
+    branch(cx, b.y1 - 0.5, -Math.PI / 2, h * 0.2, depth, Math.min(w * 0.12, 6));
+    // Roots.
+    const root = (x, y, a, len, d) => {
+      const x1 = x + len * Math.cos(a), y1 = Math.min(b.y1, y + len * Math.sin(a));
+      g.lineWidth = lw; line(g, [[x, y], [x1, y1]]);
+      if (d > 0) for (const s of [-0.45, 0.45]) root(x1, y1, a + s + (rnd() - 0.5) * 0.3, len * 0.65, d - 1);
+    };
+    for (const a of [0.35, 0.95, 1.6, 2.2, 2.8]) root(cx, b.y1 - h * 0.09, a, h * 0.06, 2);
+    g.lineWidth = lw;
+    void base;
+  },
+  butterflies(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0;
+    // A dotted path they fly along, curling up the bookmark.
+    const path = t => [b.x0 + w * (0.5 + 0.32 * Math.sin(t * Math.PI * 2.2 + 0.6)), b.y1 - h * t];
+    const n = Math.max(3, Math.round(h / 24 * p.density)), placed = [];
+    for (let k = 0; k < n; ++k) placed.push(0.08 + 0.86 * (k + 0.5 * rnd()) / n);
+    for (let t = 0; t <= 1; t += 2.6 / h) {
+      if (placed.some(q => Math.abs(q - t) < 0.075)) continue;
+      const [x, y] = path(t); dot(g, x, y, Math.max(0.6, lw * 0.55));
+    }
+    for (const t of placed) {
+      const [x, y] = path(t), [x2, y2] = path(t + 0.01), s = Math.min(w * 0.42, 10 + rnd() * 8);
+      butterfly(g, x, y, s, Math.atan2(y2 - y, x2 - x) + Math.PI / 2 + (rnd() - 0.5) * 0.5, lw);
+    }
+  },
+  scales(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, n = Math.max(3, Math.round(4 * p.density + 1));
+    let y = b.y1 + 2, row = 0;
+    // Rows of scales overlapping like a dragon's, smaller towards the top.
+    while (y > b.y0 - 6) {
+      const t = (b.y1 - y) / (b.y1 - b.y0), r = w / n / 2 * (1.15 - 0.35 * t), off = row % 2 ? r : 0;
+      for (let x = b.x0 - 2 * r + off; x < b.x1 + 2 * r; x += 2 * r) {
+        erase(g, () => { g.beginPath(); g.arc(x, y - r, r, 0, Math.PI); g.fill(); });
+        g.beginPath(); g.arc(x, y - r, r - lw / 2, 0.08, Math.PI - 0.08); g.stroke();
+        if (r > 4) { g.beginPath(); g.arc(x, y - r, r * 0.5, 0.35, Math.PI - 0.35); g.stroke(); }
+      }
+      y -= r * 0.9; ++row;
+    }
+    void rnd;
+  },
+  celtic(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, cx = (b.x0 + b.x1) / 2, A = w * 0.28, rw = Math.max(lw * 1.7, w * 0.075), gap = Math.max(0.8, lw * 0.7);
+    const len = b.y1 - b.y0 - 2 * A - 2 * rw - 2;
+    const halves = Math.max(2, Math.round(len / (A * 1.6) * p.density));
+    const half = len / halves, y0 = b.y0 + A + rw + 1;
+    // Two strands crossing at every half turn, over and under in turn, joined in a loop at each end.
+    const strand = (k, s, t0, t1) => { const pts = [];
+      for (let t = t0; t <= t1 + 1e-9; t += 0.04) pts.push([cx + s * A * Math.cos(Math.PI * t), y0 + t * half]); return pts; };
+    const ribbon = pts => {
+      g.lineWidth = 2 * rw; line(g, pts);
+      erase(g, () => { g.lineWidth = 2 * rw - 2 * lw; line(g, pts); });
+    };
+    const cut = pts => erase(g, () => { g.lineWidth = 2 * rw + 2 * gap; line(g, pts); });
+    g.lineCap = 'butt';
+    // The end loops.
+    const loop = (yc, up) => { const pts = []; for (let a = 0; a <= Math.PI + 1e-9; a += 0.05) pts.push([cx + A * Math.cos(a), yc + (up ? -1 : 1) * A * Math.sin(a)]); ribbon(pts); };
+    loop(y0, true); loop(y0 + halves * half, (halves % 2) === 1 ? false : false);
+    for (let k = 0; k < halves; ++k) {
+      const t0 = k, t1 = k + 1, a = strand(k, 1, t0, t1), c = strand(k, -1, t0, t1), over = k % 2 ? a : c, under = k % 2 ? c : a;
+      ribbon(under); cut(over); ribbon(over);
+    }
+    // Ends of the loops, opened where the strands go on.
+    g.lineCap = 'round';
+    void rnd;
+  },
+  mandala(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, cx = (b.x0 + b.x1) / 2;
+    const rosette = (y, r) => {
+      const n = 8 + 2 * Math.floor(rnd() * 3);
+      erase(g, () => dot(g, cx, y, r + lw));
+      ring(g, cx, y, r); ring(g, cx, y, r * 0.62); ring(g, cx, y, r * 0.28); dot(g, cx, y, Math.max(lw, r * 0.1));
+      for (let i = 0; i < n; ++i) {
+        const a = 2 * Math.PI * i / n, a2 = a + Math.PI / n, c = Math.cos(a), s = Math.sin(a);
+        // An inner petal, pointed.
+        g.beginPath(); g.moveTo(cx + r * 0.28 * Math.cos(a - Math.PI / n), y + r * 0.28 * Math.sin(a - Math.PI / n));
+        g.quadraticCurveTo(cx + r * 0.5 * Math.cos(a - 0.35 * Math.PI / n), y + r * 0.5 * Math.sin(a - 0.35 * Math.PI / n), cx + r * 0.62 * c, y + r * 0.62 * s);
+        g.quadraticCurveTo(cx + r * 0.5 * Math.cos(a + 0.35 * Math.PI / n), y + r * 0.5 * Math.sin(a + 0.35 * Math.PI / n), cx + r * 0.28 * Math.cos(a + Math.PI / n), y + r * 0.28 * Math.sin(a + Math.PI / n));
+        g.stroke();
+        // An outer arch and a dot between.
+        g.beginPath(); g.arc(cx + r * 0.81 * Math.cos(a2), y + r * 0.81 * Math.sin(a2), r * 0.19 * Math.min(1, 10 / n * 1.2), 0, 2 * Math.PI); g.stroke();
+        if (r > 10) dot(g, cx + r * 0.72 * c, y + r * 0.72 * s, Math.max(0.7, lw * 0.6));
+      }
+    };
+    const big = w * 0.46, small = w * 0.3;
+    // The stem joining them, with leaves.
+    line(g, [[cx, b.y0 + big], [cx, b.y1]]);
+    for (let y = b.y0 + big * 2 + 4, k = 0; y < b.y1 - 4; y += 7, ++k) {
+      const s = k % 2 ? 1 : -1;
+      g.beginPath(); g.moveTo(cx, y); g.quadraticCurveTo(cx + s * w * 0.22, y - 6, cx + s * w * 0.32, y - 2); g.quadraticCurveTo(cx + s * w * 0.16, y + 1, cx, y); g.stroke();
+    }
+    rosette(b.y0 + big, big);
+    let y = b.y0 + 2 * big + small + 10;
+    const gapY = small * 2 + 22 / p.density;
+    for (; y + small < b.y1 - 2; y += gapY) rosette(y, small);
+  },
+  feather(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2;
+    const at = t => [cx + w * 0.12 * Math.sin(t * Math.PI * 0.9 - 0.3), b.y1 - h * t];
+    // The shaft.
+    g.lineWidth = Math.max(lw, 1.6); const shaft = []; for (let t = 0; t <= 1.0001; t += 0.01) shaft.push(at(t)); line(g, shaft); g.lineWidth = lw;
+    const step = lw * 2.5 / h / p.density;
+    for (const side of [-1, 1]) {
+      let skip = 0;
+      for (let t = 0.16; t < 0.98; t += step) {
+        if (skip > 0) { --skip; continue; }
+        if (rnd() < 0.025) { skip = 1 + Math.floor(rnd() * 2); continue; }   // the little splits a feather has
+        const [x, y] = at(t), e = w * 0.47 * Math.pow(Math.sin(Math.PI * Math.min(1, (t - 0.1) / 0.9)), 0.6), len = e;
+        const a = -Math.PI / 2 + side * (Math.PI / 2 - 0.75);
+        g.beginPath(); g.moveTo(x, y);
+        g.quadraticCurveTo(x + side * len * 0.55, y - len * 0.1, x + len * Math.cos(a), y + len * Math.sin(a) * 0.9); g.stroke();
+      }
+    }
+    // The fluff at the bottom.
+    for (let k = 0; k < 6; ++k) { const [x, y] = at(0.04 + k * 0.018); const s = k % 2 ? 1 : -1;
+      g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + s * 5, y - 2, x + s * 7, y + 3, x + s * (6 + rnd() * 3), y - 4); g.stroke(); }
+  },
+  web(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0;
+    const web = (cx, cy, R, n) => {
+      const ends = [];
+      for (let i = 0; i < n; ++i) { const a = 2 * Math.PI * (i + (rnd() - 0.5) * 0.3) / n; ends.push(a); line(g, [[cx, cy], [cx + R * 1.5 * Math.cos(a), cy + R * 1.5 * Math.sin(a)]]); }
+      for (let r = R * 0.18; r < R * 1.35; r += Math.max(3.2, lw * 3) / p.density) {
+        g.beginPath();
+        for (let i = 0; i <= n; ++i) {
+          const a = ends[i % n], a0 = ends[(i + n - 1) % n], x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+          if (!i) g.moveTo(x, y);
+          else { const m = (a0 + (a < a0 ? a + 2 * Math.PI : a)) / 2; g.quadraticCurveTo(cx + r * 0.88 * Math.cos(m), cy + r * 0.88 * Math.sin(m), x, y); }
+        }
+        g.stroke();
+      }
+    };
+    web(b.x0 + w * 0.5, b.y0 + w * 0.45, w * 0.55, 11);
+    // A spider on its thread.
+    const sx = b.x0 + w * 0.62, sy = b.y0 + h * 0.55;
+    line(g, [[sx, b.y0 + w * 0.45 + w * 0.6], [sx, sy]]);
+    erase(g, () => dot(g, sx, sy + 3, 7));
+    dot(g, sx, sy + 1.6, 1.9); dot(g, sx, sy + 5, 2.8);
+    for (const s of [-1, 1]) for (let k = 0; k < 4; ++k) {
+      const a = -0.9 + k * 0.55;
+      line(g, [[sx, sy + 3], [sx + s * 4.2 * Math.cos(a), sy + 3 + 3.6 * Math.sin(a) - 1], [sx + s * 6.2 * Math.cos(a * 0.8), sy + 3 + 5 * Math.sin(a) + 2]]);
+    }
+    if (h > 110) web(b.x1, b.y1, w * 0.45, 7);
+  },
+  snow(g, b, lw, rnd) {
+    const flakes = [], w = b.x1 - b.x0, n = Math.round(w * (b.y1 - b.y0) / 230 * p.density);
+    for (let t = 0; t < n * 40 && flakes.length < n; ++t) {
+      const r = 3 + Math.pow(rnd(), 1.6) * Math.min(11, w * 0.3), x = b.x0 + r + rnd() * (w - 2 * r), y = b.y0 + r + rnd() * (b.y1 - b.y0 - 2 * r);
+      if (flakes.some(f => Math.hypot(x - f[0], y - f[1]) < r + f[2] + 1.5)) continue;
+      flakes.push([x, y, r]);
+    }
+    for (const [x, y, r] of flakes) {
+      const a0 = rnd() * Math.PI, kind = Math.floor(rnd() * 3);
+      for (let i = 0; i < 6; ++i) {
+        const a = a0 + i * Math.PI / 3, c = Math.cos(a), s = Math.sin(a);
+        line(g, [[x, y], [x + r * c, y + r * s]]);
+        if (r < 5) continue;
+        for (const q of kind === 0 ? [0.45, 0.72] : kind === 1 ? [0.6] : [0.35, 0.55, 0.75]) {
+          const bl = r * (kind === 1 ? 0.38 : 0.26) * (1.1 - q * 0.5), px = x + r * q * c, py = y + r * q * s;
+          for (const t of [-1, 1]) line(g, [[px, py], [px + bl * Math.cos(a + t * 1.0), py + bl * Math.sin(a + t * 1.0)]]);
+        }
+      }
+      if (kind === 1 && r > 6) { g.beginPath(); for (let i = 0; i <= 6; ++i) { const a = a0 + i * Math.PI / 3; g.lineTo(x + r * 0.3 * Math.cos(a), y + r * 0.3 * Math.sin(a)); } g.stroke(); }
+    }
+  },
+  fern(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2;
+    const at = t => [cx - w * 0.08 * Math.sin(t * Math.PI), b.y1 - h * t];
+    const rach = []; for (let t = 0; t <= 1.0001; t += 0.01) rach.push(at(t));
+    g.lineWidth = Math.max(lw, 1.5); line(g, rach); g.lineWidth = lw;
+    const step = Math.max(lw * 3.4, 4.5) / h / p.density;
+    let k = 0;
+    for (let t = 0.1; t < 0.97; t += step * (1 - 0.3 * t), ++k) {
+      const side = k % 2 ? 1 : -1, [x, y] = at(t), len = w * 0.48 * Math.sin(Math.PI * Math.min(1, (t - 0.04) / 0.98)) * (0.85 + rnd() * 0.15);
+      if (len < 2) continue;
+      const a = -Math.PI / 2 + side * 1.05, ex = x + len * Math.cos(a), ey = y + len * Math.sin(a);
+      line(g, [[x, y], [ex, ey]]);
+      // Leaflets along each frond.
+      const nl = Math.floor(len / Math.max(lw * 2.8, 3));
+      for (let i = 1; i < nl; ++i) {
+        const q = i / nl, px = x + (ex - x) * q, py = y + (ey - y) * q, ll = Math.min(3.2, len * 0.22) * (1 - q * 0.6);
+        line(g, [[px, py], [px + ll * Math.cos(a - side * 0.9), py + ll * Math.sin(a - side * 0.9)]]);
+      }
+    }
+  },
+  lace(g, b, lw, rnd) {
+    const w = b.x1 - b.x0, circles = [], rmax = Math.min(w * 0.22, 8 / Math.sqrt(p.density)), rmin = Math.max(2.2, lw * 2);
+    for (let t = 0; t < 6000; ++t) {
+      const x = b.x0 + rnd() * w, y = b.y0 + rnd() * (b.y1 - b.y0);
+      let room = rmax;
+      for (const c of circles) room = Math.min(room, Math.hypot(x - c[0], y - c[1]) - c[2]);
+      room += lw * 0.4;                     // a little overlap, so the rings hold together
+      if (room < rmin) continue;
+      circles.push([x, y, room]);
+    }
+    for (const [x, y, r] of circles) { ring(g, x, y, r - lw / 2); if (r > 5) dot(g, x, y, Math.max(0.8, lw * 0.6)); }
+  },
+  words() {},
+  picture(g, b) {
+    if (!picture) return;
+    const img = picture.img, s = Math.min((b.x1 - b.x0) / img.width, (b.y1 - b.y0) / img.height);
+    const dw = img.width * s, dh = img.height * s, x = (b.x0 + b.x1 - dw) / 2, y = (b.y0 + b.y1 - dh) / 2;
+    // The picture turned into ink: dark parts (or light ones) above the threshold.
+    const c = document.createElement('canvas'), pw = Math.max(1, Math.round(dw * RES)), ph = Math.max(1, Math.round(dh * RES));
+    c.width = pw; c.height = ph;
+    const cg = c.getContext('2d'); cg.filter = `blur(${Math.max(1, RES * 0.25)}px)`; cg.drawImage(img, 0, 0, pw, ph); cg.filter = 'none';
+    const d = cg.getImageData(0, 0, pw, ph), px = d.data, M = new Uint8Array(pw * ph);
+    for (let k = 0; k < M.length; ++k) {
+      const v = (0.3 * px[4 * k] + 0.59 * px[4 * k + 1] + 0.11 * px[4 * k + 2]) / 255;
+      M[k] = (p.invert ? v > p.thr : v < p.thr) ? 1 : 0;
+    }
+    // Outlines: only the edge of each shape, a line wide, so the fabric shows through the middle.
+    let out = M;
+    if (p.picMode === 'outline') {
+      const r = Math.max(1, Math.round(p.lw * RES)), A = new Uint8Array(M.length), B = new Uint8Array(M.length);
+      // Shrink the shapes by a line's width (a square, one way then the other), and keep what was taken off.
+      for (let j = 0; j < ph; ++j) { let run = 0; for (let i = 0; i < pw; ++i) { run = M[j * pw + i] ? run + 1 : 0; A[j * pw + i] = run; } }
+      for (let j = 0; j < ph; ++j) { let run = 0; for (let i = pw - 1; i >= 0; --i) { const k = j * pw + i; run = M[k] ? run + 1 : 0; A[k] = Math.min(A[k], run) > r ? 1 : 0; } }
+      for (let i = 0; i < pw; ++i) { let run = 0; for (let j = 0; j < ph; ++j) { const k = j * pw + i; run = A[k] ? run + 1 : 0; B[k] = run; } }
+      for (let i = 0; i < pw; ++i) { let run = 0; for (let j = ph - 1; j >= 0; --j) { const k = j * pw + i; run = A[k] ? run + 1 : 0; B[k] = Math.min(B[k], run) > r ? 1 : 0; } }
+      out = new Uint8Array(M.length); for (let k = 0; k < M.length; ++k) out[k] = M[k] && !B[k] ? 1 : 0;
+    }
+    for (let k = 0; k < M.length; ++k) { px[4 * k] = px[4 * k + 1] = px[4 * k + 2] = 255; px[4 * k + 3] = out[k] ? 255 : 0; }
+    cg.putImageData(d, 0, 0);
+    g.drawImage(c, x, y, dw, dh);
+  },
+};
+
+// A butterfly at (x, y), s across, turned by a.
+function butterfly(g, x, y, s, a, lw) {
+  g.save(); g.translate(x, y); g.rotate(a);
+  erase(g, () => dot(g, 0, 0, s * 0.62));
+  for (const m of [-1, 1]) {
+    g.beginPath(); g.moveTo(0, -s * 0.05);
+    g.bezierCurveTo(m * s * 0.25, -s * 0.6, m * s * 0.75, -s * 0.62, m * s * 0.55, -s * 0.12);
+    g.bezierCurveTo(m * s * 0.5, -s * 0.02, m * s * 0.2, 0, 0, 0); g.stroke();
+    g.beginPath(); g.moveTo(0, s * 0.02);
+    g.bezierCurveTo(m * s * 0.45, s * 0.05, m * s * 0.5, s * 0.42, m * s * 0.22, s * 0.42);
+    g.bezierCurveTo(m * s * 0.08, s * 0.4, m * s * 0.03, s * 0.2, 0, s * 0.08); g.stroke();
+    if (s > 9) { line(g, [[m * s * 0.05, -s * 0.05], [m * s * 0.42, -s * 0.38]]); line(g, [[m * s * 0.05, s * 0.05], [m * s * 0.26, s * 0.28]]); }
+    // The feelers.
+    g.beginPath(); g.moveTo(0, -s * 0.2); g.quadraticCurveTo(m * s * 0.05, -s * 0.45, m * s * 0.18, -s * 0.55); g.stroke();
+  }
+  g.lineWidth = Math.max(lw, s * 0.09); line(g, [[0, -s * 0.22], [0, s * 0.32]]);
+  g.restore();
+}
+
+// The words, along the bookmark or across its bottom, with clear space round them so they read.
+function drawWords(g, W, L, b, lw) {
+  const text = p.words.trim(); if (!text) return;
+  g.save();
+  const fam = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
+  let size, x, y, rot = 0;
+  g.font = `italic 700 10px ${fam}`;
+  const unit = g.measureText(text).width / 10;
+  if (p.place === 'down') {
+    size = Math.min((b.y1 - b.y0) * 0.8 / unit, (b.x1 - b.x0) * 0.42);
+    x = (b.x0 + b.x1) / 2; y = (b.y0 + b.y1) / 2; rot = -Math.PI / 2;
+  } else {
+    size = Math.min((b.x1 - b.x0) * 0.92 / unit, 9);
+    x = (b.x0 + b.x1) / 2; y = b.y1 - size * 0.6;
+  }
+  size = Math.max(4, size);
+  g.translate(x, y); g.rotate(rot);
+  g.font = `italic 700 ${size}px ${fam}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  erase(g, () => { g.lineWidth = lw * 2.6; g.lineJoin = 'round'; g.strokeText(text, 0, 0); g.fillText(text, 0, 0);
+    if (p.place === 'bottom') g.fillRect(-(b.x1 - b.x0) / 2, -size * 0.75, b.x1 - b.x0, size * 1.5); });
+  g.fillText(text, 0, 0);
+  if (p.place === 'bottom') { g.lineWidth = lw; line(g, [[-(b.x1 - b.x0) / 2, -size * 0.8], [(b.x1 - b.x0) / 2, -size * 0.8]]); }
+  g.restore();
+  void W; void L;
+}
+
+// One bookmark's ink and outline, as alpha masks at RES pixels a millimetre.
+function drawBookmark(seed) {
+  const W = p.W, L = p.L, c = document.createElement('canvas');
+  c.width = Math.ceil((W + 2 * PAD) * RES); c.height = Math.ceil((L + 2 * PAD) * RES);
+  const g = c.getContext('2d');
+  g.setTransform(RES, 0, 0, RES, PAD * RES, PAD * RES);
+  g.fillStyle = g.strokeStyle = '#fff'; g.lineWidth = p.lw; g.lineCap = 'round'; g.lineJoin = 'round';
+  const bw = p.border === 'none' ? 0 : p.bw, inset = p.border === 'double' ? bw * 2 + 1.6 : bw;
+  const tassel = $('tassel').checked;
+  const tTop = topOf(W, p.shape), tasselY = p.shape === 'arch' ? W * 0.38 : 7.5;
+  // The area inside the border that the design fills.
+  const b = {x0: inset + p.lw * 0.5, x1: W - inset - p.lw * 0.5, y0: Math.max(tTop * 0.55, inset) + p.lw * 0.5 + (tassel ? tasselY + 5 : 0) * (p.shape === 'arch' ? 0.6 : 1),
+    y1: bottomOf(W, L, p.shape) - inset - p.lw * 0.5 - (p.shape === 'rounded' ? 0 : W * 0.1)};
+  g.save();
+  outline(g, W, L, p.shape); g.clip();
+  MOTIF_DRAW[p.motif](g, b, p.lw, rng(seed * 7919 + 13));
+  g.lineWidth = p.lw; g.lineCap = 'round';
+  drawWords(g, W, L, b, p.lw);
+  // The tassel ring, with clear space round it.
+  if (tassel) {
+    erase(g, () => dot(g, W / 2, tasselY, 4.6 + p.lw));
+    g.lineWidth = 2.2; ring(g, W / 2, tasselY, 3.6);
+  }
+  g.restore();
+  // The border: the outline drawn twice as wide and clipped, so it lies inside the edge.
+  if (bw) {
+    g.save(); outline(g, W, L, p.shape); g.clip();
+    g.lineWidth = 2 * bw; outline(g, W, L, p.shape); g.stroke();
+    if (p.border === 'double') {
+      const d = bw + 1.6 + bw / 2, sx = (W - 2 * d) / W, sy = (L - 2 * d) / L;
+      g.translate(d, d); g.scale(sx, sy); g.lineWidth = bw * 0.6 / Math.min(sx, sy); outline(g, W, L, p.shape); g.stroke();
+    }
+    g.restore();
+  }
+  const ink = g.getImageData(0, 0, c.width, c.height).data;
+  // The outline on its own, for the fabric in the preview.
+  const o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+  const og = o.getContext('2d'); og.setTransform(RES, 0, 0, RES, PAD * RES, PAD * RES); og.fillStyle = '#fff'; outline(og, W, L, p.shape); og.fill();
+  return {ink, shape: og.getImageData(0, 0, c.width, c.height).data, cw: c.width, ch: c.height};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The models.
+function build(preview) {
+  const problems = [], layer = printer.layer || 0.2, under = p.under * layer, over = p.over * layer, H = under + over;
+  const W = p.W, L = p.L, gapB = 8;
+  const bedW = printer.bed[0], bedH = printer.bed[1];
+  const across = Math.max(1, Math.floor((bedW - 10 + gapB) / (W + gapB))), down = Math.max(1, Math.floor((bedH - 10 + gapB) / (L + gapB)));
+  if (L > bedH - 4 && L <= bedW - 4) problems.push(`At ${L} mm long it fits your bed only turned sideways; turn it on the plate.`);
+  else if (L > Math.max(bedW, bedH) - 4) problems.push(`At ${L} mm long it is longer than your bed.`);
+  const count = p.count;
+  if (count > across * down) problems.push(`Only ${across * down} fit on your bed at once; the rest go beside it.`);
+  // The grid: fine enough to follow the lines, coarser when there are many, to keep the model a sensible size.
+  const step = preview ? 0.3 : Math.max(0.12, Math.sqrt(W * L * count * (p.colour === 'two' ? 2 : 1) / 1.6e6));
+  const nu = Math.ceil(W / step) + 1, nv = Math.ceil(L / step) + 1, N = nu * nv;
+  const look = [], objects = [], c1 = hexColour(p.c1), c2 = hexColour(p.colour === 'two' ? p.c2 : p.c1), cf = hexColour(p.cf);
+  const t0 = performance.now();
+  for (let n = 0; n < count; ++n) {
+    if (preview && n >= Math.min(count, 3)) break;
+    const d = drawBookmark($('vary').checked ? p.seed + n : p.seed);
+    const col = n % across, row = Math.floor(n / across) % down, ox = (col - (Math.min(count, across) - 1) / 2) * (W + gapB) - W / 2,
+      oy = -(row - (Math.min(Math.ceil(count / across), down) - 1) / 2) * (L + gapB) + L / 2;
+    const X = new Float32Array(N), Y = new Float32Array(N), z0 = new Float32Array(N), zU = new Float32Array(N), zT = new Float32Array(N), zF = new Float32Array(N);
+    const at = (mask, x, y) => {
+      const i = Math.round((x + PAD) * RES), j = Math.round((y + PAD) * RES);
+      return i >= 0 && j >= 0 && i < d.cw && j < d.ch && mask[(j * d.cw + i) * 4 + 3] > 127;
+    };
+    let inked = 0;
+    for (let j = 0; j < nv; ++j) for (let i = 0; i < nu; ++i) {
+      const x = Math.min(W, i * step), y = Math.min(L, j * step), k = j * nu + i;
+      X[k] = ox + x; Y[k] = oy - y;
+      const ink = at(d.ink, x, y);
+      if (ink) ++inked;
+      z0[k] = 0; zU[k] = ink ? under : 0; zT[k] = ink ? H : under;
+      zF[k] = at(d.shape, x, y) ? under + 0.03 : under;
+    }
+    const bottom = gridSheet(nu, nv, X, Y, zU, z0);
+    const name = `Bookmark ${n + 1}`;
+    if (p.colour === 'two') {
+      // The top half lifted from the bottom half, so each is its own part in its own filament.
+      const zB = new Float32Array(N); for (let k = 0; k < N; ++k) zB[k] = zU[k] ? under : under;
+      const zT2 = new Float32Array(N); for (let k = 0; k < N; ++k) zT2[k] = zU[k] ? H : under;
+      const top = gridSheet(nu, nv, X, Y, zT2, zB);
+      if (preview) look.push({sheets: [bottom], colour: c1}, {sheets: [top], colour: c2});
+      else objects.push({name, parts: [{name: 'Under the fabric', extruder: 1, sheets: [bottom]}, {name: 'Over the fabric', extruder: 2, sheets: [top]}]});
+    } else {
+      const all = gridSheet(nu, nv, X, Y, zT.map((v, k) => zU[k] ? H : 0), z0);
+      if (preview) look.push({sheets: [all], colour: c1});
+      else objects.push({name, parts: [{name, sheets: [all]}]});
+    }
+    if (preview && $('showFabric').checked) look.push({sheets: [gridSheet(nu, nv, X, Y, zF, new Float32Array(N).fill(under))], colour: cf});
+    if (inked / N < 0.01) problems.push('There is hardly anything to print on this one.');
+  }
+  const pauseZ = under, pauseLayer = p.under + 1;
+  const note = `${count} bookmark${count > 1 ? 's' : ''}, ${W} × ${L} mm, ${H.toFixed(2)} mm thick · pause after layer ${p.under} (at ${pauseZ.toFixed(2)} mm), before layer ${pauseLayer}`
+    + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
+  return {look, objects, problems: [...new Set(problems)], note, pauseZ, pauseLayer, under, over, layer};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const viewer = new StudioViewer($('canvas'));
+viewer.pitch = 1.3; viewer.yaw = -1.5708; viewer.zoom = 1.12;
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+for (const [k, name] of Object.entries(MOTIFS)) $('motifs').insertAdjacentHTML('beforeend', `<button data-motif="${k}">${name}</button>`);
+seg('motif', v => {
+  p.motif = v; Object.assign(p, LOOKS[v]);
+  $('words').value = p.words; for (const k of ['c1', 'c2', 'cf']) $(k).value = p[k];
+});
+seg('shape', v => p.shape = v); seg('picmode', v => p.picMode = v); seg('border', v => p.border = v); seg('place', v => p.place = v); seg('colour', v => p.colour = v);
+const ms = $('motifSliders');
+slider(ms, 'lw', 'Line width, mm', 0.8, 3, 0.1);
+slider(ms, 'density', 'How much', 0.5, 2, 0.05);
+slider(ms, 'seed', 'Variation', 1, 99, 1);
+slider(ms, 'thr', 'Threshold', 0.05, 0.95, 0.01);
+slider(ms, 'invert', 'Light is ink', 0, 1, 1);
+const ss = $('shapeSliders');
+slider(ss, 'W', 'Width, mm', 30, 80, 1);
+slider(ss, 'L', 'Length, mm', 90, 240, 1);
+slider(ss, 'bw', 'Border, mm', 1, 6, 0.2);
+const ls = $('layerSliders');
+slider(ls, 'under', 'Layers under', 1, 5, 1);
+slider(ls, 'over', 'Layers over', 1, 8, 1);
+slider($('countSliders'), 'count', 'Bookmarks', 1, 12, 1);
+$('words').oninput = () => { p.words = $('words').value; update(); };
+for (const k of ['c1', 'c2', 'cf']) $(k).oninput = () => { p[k] = $(k).value; update(); };
+for (const k of ['tassel', 'vary', 'showFabric']) $(k).onchange = () => update();
+
+let timer = 0;
+function update() {
+  const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+  on('motif', p.motif); on('shape', p.shape); on('border', p.border); on('place', p.place); on('colour', p.colour); on('picmode', p.picMode);
+  const pic = p.motif === 'picture';
+  $('pictureBox').classList.toggle('hidden', !pic);
+  rows.thr.classList.toggle('hidden', !pic); rows.invert.classList.toggle('hidden', !pic);
+  rows.density.classList.toggle('hidden', pic || p.motif === 'words');
+  rows.seed.classList.toggle('hidden', pic || p.motif === 'words');
+  rows.bw.classList.toggle('hidden', p.border === 'none');
+  $('c2').classList.toggle('hidden', p.colour !== 'two'); $('c2Label').classList.toggle('hidden', p.colour !== 'two');
+  $('c1Label').textContent = p.colour === 'two' ? 'Under' : 'Filament';
+  const layer = printer.layer || 0.2, under = p.under * layer;
+  $('layerTip').textContent = `With your ${layer} mm layers: ${under.toFixed(2)} mm under the fabric and ${(p.over * layer).toFixed(2)} mm over it. Two layers under and three over hold most tulle; thin, open tulle holds best.`;
+  $('steps').innerHTML = [
+    `<b>Add a pause.</b> After slicing, in the Preview, drag the layer slider to layer ${p.under + 1} (${(under + layer).toFixed(2)} mm), right-click its <b>+</b> and choose <b>Add pause</b>. It stops after ${p.under} layer${p.under > 1 ? 's' : ''}, at ${under.toFixed(2)} mm.`,
+    `<b>Have the fabric ready.</b> Fine tulle (polyester or nylon) cut a little bigger than the bookmarks, and tape or bed clips.`,
+    `<b>At the pause,</b> lay the tulle flat over the bed, pull it tight and tape it down all round, clear of the nozzle's path. Don't move the printed layers.`,
+    `<b>Resume.</b> The next layers print through the tulle and lock it in. Print slowly over it (about 30 mm/s) and leave the fan on.`,
+    `<b>When it is cool,</b> peel it off and cut the tulle round each bookmark with small scissors, leaving about 0.5 mm. Cut out the tassel ring's middle and add a ribbon or tassel.`,
+    p.colour === 'two' ? '<b>Two colours:</b> the layers over the fabric print in filament 2.' : 'Glow-in-the-dark or silk filament for the layers over the fabric looks lovely; change it at the pause.',
+  ].map(s => `<li>${s}</li>`).join('');
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  viewer.show(built.look, false, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => {
+  if (message.type === 'printer') { printer = message; update(); }
+  else if (message.type === 'image') {
+    if (message.error || !message.data) { if (message.error) $('pictureName').textContent = message.error; return; }
+    const img = new Image();
+    img.onload = () => { picture = {img, name: message.name}; $('pictureName').textContent = message.name; if (!message.restored) p.motif = 'picture'; update(); };
+    img.src = message.data;
+  }
+};
+function makerPictureGone() { picture = null; }
+$('pick').onclick = () => post({cmd: 'pick_image'});
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (!first) return;
+  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script>var MAKER_STATE_PICTURE = true;</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
