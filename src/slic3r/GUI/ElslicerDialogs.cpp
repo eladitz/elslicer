@@ -22,11 +22,13 @@
 #include "libslic3r/AISetup.hpp"
 #include "libslic3r/ColourBands.hpp"
 #include "libslic3r/FilamentMixer.hpp"
+#include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/FoldBox.hpp"
 #include "libslic3r/Papercraft.hpp"
 #include "libslic3r/GradientDirection.hpp"
 #include "libslic3r/HeadReference.hpp"
 #include "libslic3r/GCode/ResumeFromLayer.hpp"
+#include "libslic3r/libslic3r.h"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/NestingDoll.hpp"
 #include "libslic3r/PresetBundle.hpp"
@@ -39,6 +41,7 @@
 #include <set>
 
 #include <boost/algorithm/string/predicate.hpp>
+#include <boost/algorithm/string/trim.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/nowide/fstream.hpp>
 #include <boost/log/trivial.hpp>
@@ -62,6 +65,7 @@
 #include <wx/webview.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -3118,9 +3122,13 @@ protected:
                   {"bed", {bed.size().x(), bed.size().y()}},
                   {"height", config.opt_float("printable_height")},
                   {"layer", config.opt_float("layer_height")},
+                  {"first_layer", config.opt_float("initial_layer_print_height")},
                   {"api", Makers::API},
                   // Sheets of any size have their flat parts removed; before, only those under a million points did.
-                  {"large_sheets", true}});
+                  {"large_sheets", true},
+                  // The add message may carry pauses; pause_gcode says whether the printer has G-code for one.
+                  {"pauses", true},
+                  {"pause_gcode", !boost::algorithm::trim_copy(config.opt_string("machine_pause_gcode")).empty()}});
         } else if (cmd == "pick_image")
             pick_image();
         else if (cmd == "add")
@@ -3209,7 +3217,30 @@ private:
             added = true;
         }
         if (added)
+            add_pauses(data);
+        if (added)
             EndModal(wxID_OK);
+    }
+
+    // data.pauses: [{z, message}], heights the print stops at, such as to lay fabric over the first layers. They go on
+    // the current plate, each before the layer printed at z, replacing a pause already there.
+    static void add_pauses(const json &data)
+    {
+        const auto it = data.find("pauses");
+        if (it == data.end() || !it->is_array() || it->empty())
+            return;
+        Plater                        *plater = wxGetApp().plater();
+        std::vector<CustomGCode::Item> &items = plater->model().plates_custom_gcodes[plater->get_partplate_list().get_curr_plate_index()].gcodes;
+        for (const json &pause : *it) {
+            const double z = pause.is_object() ? pause.value("z", 0.) : 0.;
+            if (!(z > 0.) || z > 1000.)
+                continue;
+            items.erase(std::remove_if(items.begin(), items.end(),
+                                       [z](const CustomGCode::Item &item) { return item.type == CustomGCode::PausePrint && std::abs(item.print_z - z) < EPSILON; }),
+                        items.end());
+            items.push_back(CustomGCode::Item{z, CustomGCode::PausePrint, 1, std::string(), pause.value("message", std::string())});
+        }
+        std::sort(items.begin(), items.end());
     }
 };
 
