@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Building Blocks</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 340px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .pick { display: grid; grid-template-columns: 70px repeat(5, 1fr); gap: 4px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .pick span { color: var(--muted); }
+  .pick button { padding: 4px 0; font-size: 12px; }
+  .pick button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=text] { width: 100%; }
+  .field { margin: 6px 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Building Blocks</h1>
+  <p class="sub" style="margin-bottom:8px">Bricks, plates and special pieces that click onto the toy building bricks you already have. Print the fit test once so they hold just right on your printer.</p>
+  <h3>Piece</h3>
+  <div class="grid" id="kinds"></div>
+
+  <div id="sizeBox">
+    <h3>Size</h3>
+    <div id="sizeSliders"></div>
+  </div>
+  <div id="roundBox" class="hidden">
+    <div class="seg"><button data-round="cylinder">Cylinder</button><button data-round="cone">Cone</button><button data-round="dome">Dome</button></div>
+  </div>
+  <div id="nameBox" class="hidden">
+    <div class="field"><input type="text" id="words" value="MAX" maxlength="24" placeholder="A name or a word"></div>
+    <label class="check"><input type="checkbox" id="letters2"> Letters in filament 2</label>
+  </div>
+  <div id="topBox">
+    <h3>Top</h3>
+    <div class="seg"><button data-top="studs">Studs</button><button data-top="smooth">Smooth</button><button data-top="jumper">One in the middle</button></div>
+  </div>
+
+  <div id="calibBox" class="hidden">
+    <h3>Fit test</h3>
+    <p class="tip">Fifteen small plates in three rows, numbered 1 to 5 on top. Print them, then try each against bricks you already have:</p>
+    <p class="tip"><b>Studs</b> (solid underneath): press a brick onto each. <b>Walls</b> (1 × 4): press each onto a plate. <b>Tubes</b> (2 × 3): press each onto a plate. Pick the number in each row that clicks on firmly and still comes off by hand.</p>
+    <div id="picks"></div>
+    <p class="tip" id="pickNote"></p>
+    <p class="tip">If 1 or 5 was best, print the test again: it is made around what you picked, so the best is in the middle next time.</p>
+  </div>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+
+  <h3>Fit for your printer</h3>
+  <div id="fitSliders"></div>
+  <p class="tip">Kept for every piece you make here, apart from Defaults. Bigger studs grip tighter; thicker walls and tubes grip tighter. Steps of 0.05 mm make a difference.</p>
+  <button id="fitReset" style="font-size:12px;padding:4px 10px">Standard fit</button>
+
+  <h3>Preview</h3>
+  <label class="check"><input type="checkbox" id="under"> Show the underside</label>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+// The system's measures, mm: the stud pitch, a plate's height, the gap at each outside face, the roof under the studs and
+// a stud's height. A brick is three plates.
+const P = 8, PL = 3.2, S = 0.1, T = 1.0, SH = 1.7, SEG = 48;
+
+// The fit: how much bigger or smaller than the nominal sizes the printed studs, walls, tubes, pins and holes are.
+// It belongs to the printer, not the design, so it is saved apart from the settings (store key "fit").
+const FIT0 = {stud: 0.2, wall: -0.1, tube: -0.1, pin: 0, hole: 0.2};
+let fit = {...FIT0, cal: null};
+const dims = f => ({studR: (4.8 + f.stud) / 2, wall: 1.6 + f.wall, tubeR: (6.51 + f.tube) / 2, pinR: (3.2 + f.pin) / 2, holeR: (4.8 + f.hole) / 2});
+
+const KINDS = {
+  brick: ['Brick', 'studs on top'], plate: ['Plate', 'a third of a brick'], tile: ['Tile', 'smooth top'],
+  slope: ['Slope', 'a straight roof'], curve: ['Curved slope', 'a rounded roof'], arch: ['Arch', 'a doorway'],
+  round: ['Round', 'cylinder, cone, dome'], corner: ['Corner', 'L-shaped'], beam: ['Beam with holes', 'for pins and axles'],
+  name: ['Name tile', 'raised letters'], baseplate: ['Baseplate', 'to build on'], calib: ['Fit test', 'tune your printer']};
+
+const p = {kind: 'brick', W: 2, L: 4, plates: 3, rows: 1, flat: 1, arm: 1, round: 'cylinder', top: 'studs', copies: 1, BW: 16, BL: 16};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shapes, as closed sheets; the app turns each one outside out itself.
+const zero = () => 0;
+// A block over x0..x1, y0..y1 between the heights lo(x, y) and hi(x, y).
+function hf(x0, x1, y0, y1, nu, nv, lo, hi) {
+  return Lamp.sheet(nu, nv, false, (i, j, front) => {
+    const x = x0 + (x1 - x0) * i / (nu - 1), y = y0 + (y1 - y0) * j / (nv - 1);
+    return [x, y, front ? hi(x, y) : lo(x, y)];
+  });
+}
+// A wall along x from ya to yb (ya < yb), or along y from xa to xb, between lo and hi.
+const wallX = (x0, x1, ya, yb, lo, hi, n) => Lamp.sheet(n, 2, false, (i, j, front) => {
+  const x = x0 + (x1 - x0) * i / (n - 1), y = front ? ya : yb; return [x, y, j ? hi(x, y) : lo(x, y)]; });
+const wallY = (y0, y1, xa, xb, lo, hi, n) => Lamp.sheet(n, 2, false, (i, j, front) => {
+  const y = y0 + (y1 - y0) * i / (n - 1), x = front ? xb : xa; return [x, y, j ? hi(x, y) : lo(x, y)]; });
+// An upright tube (solid when ri is 0) whose ends follow lo and hi.
+const tube = (cx, cy, ri, ro, lo, hi) => Lamp.sheet(SEG, 2, true, (i, j, front) => {
+  const a = 2 * Math.PI * i / SEG, r = j ? ro : ri, x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+  return [x, y, front ? hi(x, y) : lo(x, y)]; });
+// A solid of revolution round (cx, cy), radius r(z) from z0 to z1.
+const revolve = (cx, cy, z0, z1, r, nz) => Lamp.sheet(SEG, nz, true, (i, j, front) => {
+  const a = 2 * Math.PI * i / SEG, z = z0 + (z1 - z0) * j / (nz - 1), q = front ? r(z) : 0;
+  return [cx + q * Math.cos(a), cy + q * Math.sin(a), z]; });
+// Turned so local z runs along -y and local y up.
+function lieAlongY(s, dx, dy, dz) {
+  const pos = new Float32Array(s.pos.length);
+  for (let k = 0; k < pos.length; k += 3) { pos[k] = s.pos[k] + dx; pos[k + 1] = -s.pos[k + 2] + dy; pos[k + 2] = s.pos[k + 1] + dz; }
+  return {...s, pos};
+}
+// A plate with a round hole in it, in the local xy plane: the rectangle -a..a by b0..b1 round a hole of radius r at
+// the origin, t thick. The rectangle's corners are among the points, so pieces side by side meet exactly.
+function holedPanel(a, b0, b1, r, t) {
+  const corners = [Math.atan2(b1, a), Math.atan2(b1, -a), Math.atan2(b0, -a) + 2 * Math.PI, Math.atan2(b0, a) + 2 * Math.PI];
+  const angles = [];
+  for (let i = 0; i < SEG; ++i) angles.push(2 * Math.PI * i / SEG);
+  for (const c of corners) angles.push(c % (2 * Math.PI));
+  angles.sort((u, v) => u - v);
+  return Lamp.sheet(angles.length, 2, true, (i, j, front) => {
+    const an = angles[i], c = Math.cos(an), s = Math.sin(an);
+    let q = r;
+    if (j) { q = Infinity; if (c > 1e-9) q = Math.min(q, a / c); if (c < -1e-9) q = Math.min(q, -a / c);
+      if (s > 1e-9) q = Math.min(q, b1 / s); if (s < -1e-9) q = Math.min(q, b0 / s); }
+    return [q * c, q * s, front ? t : 0];
+  });
+}
+
+// A block on a grid of nx by ny cells, occ(i, j) saying which are there: the roof at top(x, y), walls round the outside,
+// tubes where four cells meet and pins between two, so it clicks onto studs; or solid when not hollow. o.stud(i, j) puts
+// a stud on a cell.
+function cellBlock(nx, ny, occ, o) {
+  const d = o.d, W = d.wall, n = o.n || 2, top = o.top || (() => o.H), out = [];
+  const has = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && occ(i, j);
+  // Walls stop just under the roof's top, so their tops never show through it.
+  const wallTop = (x, y) => top(x, y) - 0.05;
+  const skip = o.skipWall || (() => false);
+  for (let j = 0; j < ny; ++j)
+    for (let i = 0; i < nx; ++i) {
+      if (!has(i, j)) continue;
+      const x0 = i * P, x1 = x0 + P, y0 = j * P, y1 = y0 + P;
+      const ex0 = has(i - 1, j) ? x0 : x0 + S, ex1 = has(i + 1, j) ? x1 : x1 - S;
+      const ey0 = has(i, j - 1) ? y0 : y0 + S, ey1 = has(i, j + 1) ? y1 : y1 - S;
+      if (!o.hollow) { out.push(hf(ex0, ex1, ey0, ey1, n, n, zero, top)); continue; }
+      out.push(hf(ex0, ex1, ey0, ey1, n, n, (x, y) => top(x, y) - T, top));
+      // A wall on each open side, reaching round an outside corner, and into the next wall at an inside corner.
+      for (const dj of [-1, 1]) {
+        if (has(i, j + dj) || skip(i, j, 'y', dj)) continue;
+        const yo = dj < 0 ? ey0 : ey1, yi = yo - dj * W;
+        const s = has(i - 1, j) ? (has(i - 1, j + dj) ? x0 - S - W : x0) : x0 + S;
+        const e = has(i + 1, j) ? (has(i + 1, j + dj) ? x1 + S + W : x1) : x1 - S;
+        out.push(wallX(s, e, Math.min(yo, yi), Math.max(yo, yi), zero, wallTop, n));
+      }
+      for (const di of [-1, 1]) {
+        if (has(i + di, j) || skip(i, j, 'x', di)) continue;
+        const xo = di < 0 ? ex0 : ex1, xi = xo - di * W;
+        const s = has(i, j - 1) ? (has(i + di, j - 1) ? y0 - S - W : y0) : y0 + S;
+        const e = has(i, j + 1) ? (has(i + di, j + 1) ? y1 + S + W : y1) : y1 - S;
+        out.push(wallY(s, e, Math.min(xo, xi), Math.max(xo, xi), zero, wallTop, n));
+      }
+    }
+  if (o.hollow) {
+    const into = (x, y) => top(x, y) - T + 0.3;
+    const tubeAt = (vi, vj) => has(vi - 1, vj - 1) && has(vi, vj - 1) && has(vi - 1, vj) && has(vi, vj);
+    for (let vj = 1; vj < ny; ++vj)
+      for (let vi = 1; vi < nx; ++vi)
+        if (tubeAt(vi, vj)) out.push(tube(vi * P, vj * P, Math.min(2.4, d.tubeR - 0.8), d.tubeR, zero, into));
+    const pin = (x, y) => out.push(tube(x, y, 0, d.pinR, zero, o.pinTop ? () => o.pinTop : into));
+    for (let j = 0; j < ny; ++j)
+      for (let i = 0; i < nx; ++i) {
+        if (!has(i, j)) continue;
+        if (has(i + 1, j) && !tubeAt(i + 1, j) && !tubeAt(i + 1, j + 1)) pin((i + 1) * P, (j + 0.5) * P);
+        if (has(i, j + 1) && !tubeAt(i, j + 1) && !tubeAt(i + 1, j + 1)) pin((i + 0.5) * P, (j + 1) * P);
+      }
+  }
+  if (o.stud)
+    for (let j = 0; j < ny; ++j)
+      for (let i = 0; i < nx; ++i)
+        if (has(i, j) && o.stud(i, j)) out.push(stud((i + 0.5) * P, (j + 0.5) * P, top((i + 0.5) * P, (j + 0.5) * P), d));
+  return out;
+}
+const stud = (x, y, z, d) => tube(x, y, 0, d.studR, () => z - 0.3, () => z + SH);
+
+// Seven-segment digits, raised from z, centred on (cx, cy).
+const SEGS7 = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
+function digit(dg, cx, cy, z) {
+  const w = 3.4, h = 5.4, t = 0.8, L = cx - w / 2, R = cx + w / 2, B = cy - h / 2, U = cy + h / 2;
+  const seg = {a: [L, R, U - t, U], d: [L, R, B, B + t], g: [L, R, cy - t / 2, cy + t / 2], f: [L, L + t, cy, U], e: [L, L + t, B, cy],
+    b: [R - t, R, cy, U], c: [R - t, R, B, cy]};
+  return [...SEGS7[dg]].map(k => { const [a, b, c, e] = seg[k]; return Lamp.box(a, b, c, e, z - 0.2, z + 0.6); });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pieces. Each gives {sheets, extra?: letters, size, note, problems}.
+const all = () => true;
+function brick(d) {
+  const H = p.plates * PL, top = p.top;
+  let studs = all;
+  if (top === 'smooth') studs = null;
+  else if (top === 'jumper') studs = null;
+  const sheets = cellBlock(p.W, p.L, all, {d, H, hollow: true, stud: studs});
+  if (top === 'jumper') sheets.push(stud(p.W * P / 2, p.L * P / 2, H, d));
+  return {sheets, size: [p.W * P - 2 * S, p.L * P - 2 * S, H + (top === 'smooth' ? 0 : SH)]};
+}
+function slope(d, curved) {
+  const H = p.plates * PL, rows = p.rows, D = rows + p.flat, ys = rows * P;
+  const shape = u => curved ? Math.sin(u * Math.PI / 2) : u;
+  // The front edge stays high enough that the roof clears a stud under the front row.
+  const reach = 4 - d.studR - 0.1, need = SH + 0.3 + T;
+  let lip = 1.6;
+  while (lip < H && lip + (H - lip) * shape(Math.max(0, reach) / ys) < need) lip += 0.1;
+  const top = (x, y) => y >= ys ? H : lip + (H - lip) * shape(Math.max(0, y) / ys);
+  const sheets = cellBlock(p.W, D, all, {d, top, hollow: true, n: curved ? 14 : 2, stud: (i, j) => j >= rows});
+  const angle = Math.atan2(H - lip, ys) * 180 / Math.PI;
+  return {sheets, size: [p.W * P - 2 * S, D * P - 2 * S, H + SH],
+    note: curved ? '' : `The roof slopes at ${Math.round(angle)}°. `};
+}
+function arch(d) {
+  const H = p.plates * PL, L = p.L, w = p.W;
+  const sheets = cellBlock(L, w, (i) => i === 0 || i === L - 1, {d, H, hollow: true, stud: all});
+  const a = P - S, b = (L - 1) * P + S, mid = (a + b) / 2, half = (b - a) / 2, peak = H - PL;
+  const bottom = x => { const u = (x - mid) / half; return Math.abs(u) >= 1 ? 0 : peak * Math.sqrt(1 - u * u); };
+  sheets.push(hf(a - d.wall / 2, b + d.wall / 2, S, w * P - S, 96, 2, x => bottom(x), () => H));
+  for (let i = 1; i < L - 1; ++i) for (let j = 0; j < w; ++j) sheets.push(stud((i + 0.5) * P, (j + 0.5) * P, H, d));
+  return {sheets, size: [L * P - 2 * S, w * P - 2 * S, H + SH], note: `The opening is ${f1(b - a)} mm wide and ${f1(peak)} mm high; its top bridges as it prints. `};
+}
+function round(d) {
+  const n = p.W, R = n * P / 2 - S, c = n * P / 2, base = PL, sheets = [];
+  if (n === 1) {
+    sheets.push(tube(c, c, R - d.wall, R, zero, () => base), tube(c, c, 0, R, () => base - T, () => base));
+  } else sheets.push(...cellBlock(n, n, all, {d, H: base, hollow: true}));
+  let H = Math.max(p.plates * PL, base + PL), topR = R;
+  if (p.round === 'cylinder') sheets.push(revolve(c, c, base - 0.2, H, () => R, 2));
+  else if (p.round === 'cone') { topR = d.studR + 0.6; sheets.push(revolve(c, c, base - 0.2, H, z => z <= base ? R : R + (topR - R) * (z - base) / (H - base), 2)); }
+  else {
+    // A dome: a quarter circle up from the base, cut flat where the stud sits.
+    topR = Math.min(R, d.studR + 0.8);
+    H = base + Math.sqrt(R * R - topR * topR);
+    sheets.push(revolve(c, c, base - 0.2, H, z => Math.sqrt(Math.max(topR * topR, R * R - Math.max(0, z - base) ** 2)), 40));
+  }
+  if (p.round === 'cylinder' && n > 1) {
+    for (let j = 0; j < n; ++j) for (let i = 0; i < n; ++i) {
+      const x = (i + 0.5) * P, y = (j + 0.5) * P;
+      if (Math.hypot(x - c, y - c) + d.studR <= R + 0.3) sheets.push(stud(x, y, H, d));
+    }
+  } else if (n % 2 === 1 || p.round !== 'cylinder') sheets.push(stud(c, c, H, d));
+  return {sheets, size: [2 * R, 2 * R, H + SH],
+    note: n > 1 ? 'It sits on a square plate so it clicks onto studs underneath. ' : ''};
+}
+function corner(d) {
+  const H = p.plates * PL, A = Math.min(p.arm, p.W - 1, p.L - 1);
+  const occ = (i, j) => i < A || j < A;
+  return {sheets: cellBlock(p.W, p.L, occ, {d, H, hollow: true, stud: p.top === 'smooth' ? null : all}), size: [p.W * P - 2 * S, p.L * P - 2 * S, H + (p.top === 'smooth' ? 0 : SH)]};
+}
+// A one-wide brick with round holes across it between the studs, for pins and axles.
+function beam(d) {
+  const L = p.L, H = 3 * PL, zc = 5.8, rh = d.holeR, rb = 3.1, sink = 0.8, W = d.wall;
+  const below = zc - 3.5;
+  const sheets = cellBlock(L, 1, all, {d, H, hollow: true, stud: all, skipWall: (i, j, axis) => axis === 'y', pinTop: zc - rh - 0.5});
+  for (const side of [0, 1]) {
+    // Outer face at y = S (side 0) or P - S (side 1); the wall reaches W inwards.
+    const yo = side ? P - S : S, yi = side ? yo - W : yo + W, ylo = Math.min(yo, yi), yhi = Math.max(yo, yi);
+    sheets.push(Lamp.box(S, L * P - S, ylo, yhi, 0, below));
+    sheets.push(Lamp.box(S, P / 2, ylo, yhi, below, H), Lamp.box(L * P - P / 2, L * P - S, ylo, yhi, below, H));
+    for (let k = 1; k < L; ++k) {
+      // A counterbore at the outer face, then the hole through the rest of the wall.
+      const outer = side ? [yo, sink] : [yo + sink, sink], inner = side ? [yo - sink, W - sink] : [yi, W - sink];
+      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, H - zc, rb, outer[1]), k * P, outer[0], zc));
+      sheets.push(lieAlongY(holedPanel(P / 2, below - zc, H - zc, rh, inner[1]), k * P, inner[0], zc));
+    }
+  }
+  // A tube across the inside round each hole, joining the two walls.
+  for (let k = 1; k < L; ++k)
+    sheets.push(lieAlongY(Lamp.ring(() => rh, () => rh + 1.0, 0, P - 2 * S - 2 * W + 0.4, SEG), k * P, P - S - W + 0.2, zc));
+  return {sheets, size: [L * P - 2 * S, P - 2 * S, H + SH],
+    note: `${L - 1} hole${L > 2 ? 's' : ''} ${f1(2 * rh)} mm across. Prints upright; the tops of the holes print as small overhangs. `};
+}
+// A smooth tile with raised letters, as long as the words need.
+let lettersCache = null;
+function nameTile(d) {
+  const w = Math.min(2, p.W), words = $('words').value.trim() || ' ', pad = 1.6, px = 10;
+  const g = document.createElement('canvas').getContext('2d');
+  const hmm = w * P - 2 * pad - (w === 1 ? 0.6 : 2);
+  const font = `bold ${Math.round(hmm * px * 0.95)}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+  g.font = font;
+  const m = g.measureText(words), tw = m.width / px;
+  const L = Math.max(2, Math.ceil((tw + 2 * pad + 1) / P));
+  const sheets = cellBlock(L, w, all, {d, H: PL, hollow: true});
+  const W = L * P, Hh = w * P, cw = Math.round((W - 2 * pad) * px), ch = Math.round((Hh - 2 * pad) * px);
+  const key = [words, w, L].join('|');
+  let mask = lettersCache && lettersCache.key === key ? lettersCache.mask : null;
+  if (!mask) {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const h = c.getContext('2d', {willReadFrequently: true});
+    h.fillStyle = '#fff'; h.font = font; h.textAlign = 'center'; h.textBaseline = 'middle';
+    h.fillText(words, cw / 2, ch / 2);
+    const data = h.getImageData(0, 0, cw, ch).data;
+    mask = new Uint8Array(cw * ch);
+    for (let k = 0; k < mask.length; ++k) mask[k] = data[4 * k + 3] > 127 ? 1 : 0;
+    lettersCache = {key, mask};
+  }
+  const at = (x, y) => { const i = Math.round((x - pad) * px), j = Math.round((Hh - pad - y) * px);
+    return i >= 0 && j >= 0 && i < cw && j < ch ? mask[j * cw + i] : 0; };
+  const letters = hf(pad, W - pad, pad, Hh - pad, cw + 1, ch + 1, () => PL - 0.2, (x, y) => at(x, y) ? PL + 0.8 : PL - 0.2);
+  return {sheets, extra: [letters], size: [W - 2 * S, Hh - 2 * S, PL + 0.8],
+    note: `${L} studs long to fit the words. `};
+}
+function baseplate(d) {
+  const sheets = [Lamp.box(S, p.BW * P - S, S, p.BL * P - S, 0, 1.6)];
+  for (let j = 0; j < p.BL; ++j) for (let i = 0; i < p.BW; ++i) sheets.push(stud((i + 0.5) * P, (j + 0.5) * P, 1.6, d));
+  return {sheets, size: [p.BW * P - 2 * S, p.BL * P - 2 * S, 1.6 + SH], note: 'Flat underneath, to build on. '};
+}
+
+// The fit test: three rows of five, numbered on top, each a step of 0.1 mm round the fit it was made from.
+const ROWS = [['stud', 'Studs', 'Stud fit'], ['wall', 'Walls', 'Wall fit'], ['tube', 'Tubes', 'Tube fit']];
+const centre = () => ({stud: fit.stud, wall: fit.wall, tube: fit.tube});
+function calibration() {
+  const objects = [], c = centre();
+  for (const [key, , name] of ROWS)
+    for (let k = 1; k <= 5; ++k) {
+      const d = dims({...fit, [key]: c[key] + (k - 3) * 0.1});
+      let sheets;
+      if (key === 'stud') sheets = [...cellBlock(2, 3, all, {d, H: PL, hollow: false, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)];
+      else if (key === 'wall') sheets = [...cellBlock(4, 1, all, {d, H: PL, hollow: true, stud: i => i < 3}), ...digit(k, 3.5 * P, P / 2, PL)];
+      else sheets = [...cellBlock(2, 3, all, {d, H: PL, hollow: true, stud: (i, j) => j < 2}), ...digit(k, P, 2.5 * P, PL)];
+      objects.push({name: `${name} ${k}`, parts: [{name: `${name} ${k}`, sheets}], row: key});
+    }
+  return objects;
+}
+
+function build() {
+  const d = dims(fit), problems = [];
+  if (p.kind === 'calib') {
+    const objects = calibration();
+    return {objects, look: objects, problems, grid: true,
+      note: 'Fifteen small plates. Print at your usual settings for bricks, with the same filament you will use for them: fit changes with the filament.'};
+  }
+  let r;
+  switch (p.kind) {
+    case 'brick': case 'plate': case 'tile': r = brick(d); break;
+    case 'slope': r = slope(d, false); break;
+    case 'curve': r = slope(d, true); break;
+    case 'arch': r = arch(d); break;
+    case 'round': r = round(d); break;
+    case 'corner': r = corner(d); break;
+    case 'beam': r = beam(d); break;
+    case 'name': r = nameTile(d); break;
+    default: r = baseplate(d);
+  }
+  const name = p.kind === 'name' ? `Name tile ${$('words').value.trim()}` : `${KINDS[p.kind][0]} ${sizeName()}`;
+  const parts = [{name, sheets: r.sheets}];
+  if (r.extra) parts.push({name: 'Letters', sheets: r.extra, ...($('letters2').checked ? {extruder: 2} : {})});
+  const one = {name, parts};
+  const objects = Array.from({length: p.copies}, () => one);
+  if (r.size[0] > printer.bed[0] || r.size[1] > printer.bed[1]) problems.push(`At ${f1(r.size[0])} × ${f1(r.size[1])} mm it is bigger than the bed.`);
+  if (p.kind === 'baseplate' && p.BW * p.BL > 600) problems.push('A big baseplate takes hours; you can print smaller ones side by side and join them with plates on top.');
+  return {objects, look: [one], problems,
+    note: `${f1(r.size[0])} × ${f1(r.size[1])} mm, ${f1(r.size[2])} mm tall. ${r.note || ''}` +
+      'Prints the right way up with no supports; 0.12–0.2 mm layers and 3 walls make studs that grip.'};
+}
+function sizeName() {
+  switch (p.kind) {
+    case 'round': return `${p.W}×${p.W} ${p.round}`;
+    case 'beam': return `1×${p.L}`;
+    case 'baseplate': return `${p.BW}×${p.BL}`;
+    case 'slope': case 'curve': return `${p.W}×${p.rows + p.flat}`;
+    case 'arch': return `${p.W}×${p.L}`;
+    default: return `${p.W}×${p.L}${p.plates === 3 ? '' : ` (${p.plates} plate${p.plates > 1 ? 's' : ''} high)`}`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step, store = p, after = update) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { store[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); after(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(min, Math.min(max, v))); after(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(store[key]);
+  row.range = (lbl, lo, hi) => { row.querySelector('label').textContent = lbl; for (const e of [range, box]) { e.min = lo; e.max = hi; } };
+  return row;
+}
+for (const [k, [name, sub]] of Object.entries(KINDS)) {
+  const b = document.createElement('button');
+  b.dataset.kind = k; b.innerHTML = `${name}<small>${sub}</small>`;
+  b.onclick = () => {
+    if (k === p.kind) return;
+    p.kind = k;
+    if (k === 'plate' || k === 'tile') { sliders.plates(1); p.top = k === 'tile' ? 'smooth' : 'studs'; }
+    else if (k === 'brick') { sliders.plates(3); p.top = 'studs'; }
+    else if (k === 'arch') { sliders.W(1); sliders.L(4); sliders.plates(3); }
+    else if (k === 'beam') sliders.L(Math.max(2, Math.min(16, p.L)));
+    else if (k === 'round') { sliders.W(Math.min(4, p.W)); }
+    else if (k === 'corner') { sliders.W(Math.max(2, p.W)); sliders.L(Math.max(2, p.L)); }
+    else if (k === 'name') sliders.W(1);
+    else if (k === 'slope' || k === 'curve') sliders.plates(Math.max(2, p.plates));
+    update();
+  };
+  $('kinds').appendChild(b);
+}
+const size = $('sizeSliders');
+slider(size, 'W', 'Studs across', 1, 16, 1);
+slider(size, 'L', 'Studs long', 1, 32, 1);
+slider(size, 'plates', 'Plates high', 1, 15, 1);
+slider(size, 'rows', 'Sloped rows', 1, 3, 1);
+slider(size, 'flat', 'Rows of studs', 1, 2, 1);
+slider(size, 'arm', 'Arm width', 1, 3, 1);
+slider(size, 'BW', 'Studs across', 4, 48, 1);
+slider(size, 'BL', 'Studs long', 4, 48, 1);
+slider($('countSliders'), 'copies', 'Copies', 1, 30, 1);
+for (const b of document.querySelectorAll('[data-round]')) b.onclick = () => { p.round = b.dataset.round; update(); };
+for (const b of document.querySelectorAll('[data-top]')) b.onclick = () => { p.top = b.dataset.top; update(); };
+$('words').oninput = update;
+$('letters2').onchange = update;
+$('under').onchange = update;
+
+// The fit, saved apart from the design.
+const saveFit = () => post({cmd: 'store_set', key: 'fit', value: fit});
+const fitChanged = () => { saveFit(); update(); };
+const fitBox = $('fitSliders');
+slider(fitBox, 'stud', 'Studs ± mm', -0.4, 0.6, 0.05, fit, fitChanged);
+slider(fitBox, 'wall', 'Walls ± mm', -0.5, 0.4, 0.05, fit, fitChanged);
+slider(fitBox, 'tube', 'Tubes ± mm', -0.5, 0.4, 0.05, fit, fitChanged);
+slider(fitBox, 'pin', 'Pins ± mm', -0.4, 0.4, 0.05, fit, fitChanged);
+slider(fitBox, 'hole', 'Holes ± mm', -0.2, 0.6, 0.05, fit, fitChanged);
+const fitKeys = ['stud', 'wall', 'tube', 'pin', 'hole'];
+const showFit = () => { for (const k of fitKeys) sliders[k](fit[k]); };
+$('fitReset').onclick = () => { Object.assign(fit, FIT0); fit.cal = null; showFit(); fitChanged(); };
+// Picking from the fit test: the number is taken round the fit the test was made from, so picking twice is the same.
+const round2 = v => Math.round(v * 100) / 100;
+for (const [key, label] of ROWS) {
+  const row = document.createElement('div');
+  row.className = 'pick';
+  row.innerHTML = `<span>${label}</span>` + [1, 2, 3, 4, 5].map(k => `<button data-pick="${key}" data-n="${k}">${k}</button>`).join('');
+  $('picks').appendChild(row);
+}
+for (const b of document.querySelectorAll('[data-pick]'))
+  b.onclick = () => { const c = fit.cal || centre(), key = b.dataset.pick; fit[key] = round2(c[key] + (b.dataset.n - 3) * 0.1); fit.cal = c; showFit(); fitChanged(); };
+
+// ---------------------------------------------------------------------------------------------------------------
+const viewer = new Lamp.Viewer($('canvas'));
+viewer.pitch = 0.6; viewer.yaw = -1.0;
+let timer = 0;
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+const f1 = v => (Math.round(v * 10) / 10).toString();
+const SHOWN = {brick: 'W L plates', plate: 'W L plates', tile: 'W L plates', slope: 'W rows flat plates', curve: 'W rows flat plates',
+  arch: 'W L plates', round: 'W plates', corner: 'W L arm plates', beam: 'L', name: 'W', baseplate: 'BW BL', calib: ''};
+function update() {
+  const k = p.kind;
+  on('kind', k); on('round', p.round); on('top', p.top);
+  const shown = SHOWN[k].split(' ');
+  for (const key of ['W', 'L', 'plates', 'rows', 'flat', 'arm', 'BW', 'BL']) rows[key].classList.toggle('hidden', !shown.includes(key));
+  $('sizeBox').classList.toggle('hidden', k === 'calib');
+  rows.W.range('Studs across', 1, k === 'round' ? 4 : k === 'name' || k === 'arch' ? 2 : 16);
+  rows.L.range(k === 'arch' ? 'Length' : 'Studs long', k === 'arch' ? 3 : k === 'beam' ? 2 : 1, k === 'beam' ? 16 : k === 'arch' ? 12 : 32);
+  rows.plates.range(p.plates % 3 === 0 ? `Plates high (${p.plates / 3} brick${p.plates > 3 ? 's' : ''})` : 'Plates high', k === 'slope' || k === 'curve' ? 2 : k === 'arch' ? 3 : 1, 15);
+  for (const key of ['W', 'L']) { const r = rows[key].querySelector('input'); sliders[key](Math.max(+r.min, Math.min(+r.max, p[key]))); }
+  sliders.plates(Math.max(+rows.plates.querySelector('input').min, p.plates));
+  $('roundBox').classList.toggle('hidden', k !== 'round');
+  $('nameBox').classList.toggle('hidden', k !== 'name');
+  $('topBox').classList.toggle('hidden', !['brick', 'plate', 'tile', 'corner'].includes(k));
+  document.querySelector('[data-top=jumper]').classList.toggle('hidden', k === 'corner');
+  $('calibBox').classList.toggle('hidden', k !== 'calib');
+  rows.copies.classList.toggle('hidden', k === 'calib');
+  // The fit test's numbers: which each row's fit matches now.
+  const c = fit.cal || centre();
+  for (const b of document.querySelectorAll('[data-pick]'))
+    b.classList.toggle('on', Math.abs(fit[b.dataset.pick] - (c[b.dataset.pick] + (b.dataset.n - 3) * 0.1)) < 0.01);
+  $('pickNote').textContent = `The test is made around studs ${sign(c.stud)}, walls ${sign(c.wall)} and tubes ${sign(c.tube)} mm; 3 is that, each number a step of 0.1 mm.`;
+  showFit();
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+const sign = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
+const COLOURS = [[0.78, 0.16, 0.14], [0.93, 0.93, 0.9]], ROW_COLOURS = {stud: [0.78, 0.16, 0.14], wall: [0.15, 0.4, 0.8], tube: [0.95, 0.75, 0.15]};
+function render() {
+  let built;
+  try { built = build(); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  const shown = [], gap = 6, flip = $('under').checked;
+  let x = 0, y = 0, rowKey = null;
+  for (const o of built.look) {
+    const sheets = o.parts.flatMap(q => q.sheets), [lo, hi] = Lamp.bounds(sheets);
+    // The fit test's rows, one under another.
+    if (built.grid && o.row !== rowKey) { y = (rowKey ? y - gap : 0) - (hi[1] - lo[1]); x = 0; rowKey = o.row; }
+    o.parts.forEach((q, k) => shown.push({sheets: Lamp.moved(q.sheets, x - lo[0], y - lo[1], 0),
+      colour: built.grid ? ROW_COLOURS[o.row] : COLOURS[Math.min(k, 1)]}));
+    x += hi[0] - lo[0] + gap;
+  }
+  viewer.show(shown, false, flip);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => {
+  if (message.type === 'printer') { printer = message; update(); }
+  else if (message.type === 'store' && message.data && message.data.fit) {
+    Object.assign(fit, FIT0, message.data.fit); showFit(); update();
+  }
+};
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(), first = built.objects[0];
+  if (!first) return;
+  // Picking numbers later is taken round the fit this test was made from.
+  if (p.kind === 'calib') { fit.cal = centre(); saveFit(); }
+  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
