@@ -90,6 +90,11 @@ const $ = id => document.getElementById(id);
 const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
 const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
 let printer = {bed: [256, 256], height: 256, layer: 0.2};
+// The layers: the first may be thicker than the rest. The pause comes before the first layer over the fabric.
+const layers = () => {
+  const layer = printer.layer || 0.2, first = printer.first_layer || layer, under = first + (p.under - 1) * layer;
+  return {layer, first, under, over: p.over * layer, H: under + p.over * layer, pauseZ: under + layer};
+};
 let picture = null;
 
 const MOTIFS = {moon: 'Moon and stars', castle: 'Castle', tree: 'Tree of life', butterflies: 'Butterflies', scales: 'Dragon scales',
@@ -570,7 +575,7 @@ function drawBookmark(seed) {
 // ---------------------------------------------------------------------------------------------------------------
 // The models.
 function build(preview) {
-  const problems = [], layer = printer.layer || 0.2, under = p.under * layer, over = p.over * layer, H = under + over;
+  const problems = [], {layer, under, over, H, pauseZ} = layers();
   const W = p.W, L = p.L, gapB = 8;
   const bedW = printer.bed[0], bedH = printer.bed[1];
   const across = Math.max(1, Math.floor((bedW - 10 + gapB) / (W + gapB))), down = Math.max(1, Math.floor((bedH - 10 + gapB) / (L + gapB)));
@@ -619,8 +624,9 @@ function build(preview) {
     if (preview && $('showFabric').checked) look.push({sheets: [gridSheet(nu, nv, X, Y, zF, new Float32Array(N).fill(under))], colour: cf});
     if (inked / N < 0.01) problems.push('There is hardly anything to print on this one.');
   }
-  const pauseZ = under, pauseLayer = p.under + 1;
-  const note = `${count} bookmark${count > 1 ? 's' : ''}, ${W} × ${L} mm, ${H.toFixed(2)} mm thick · pause after layer ${p.under} (at ${pauseZ.toFixed(2)} mm), before layer ${pauseLayer}`
+  const pauseLayer = p.under + 1;
+  if (printer.pause_gcode === false) problems.push('Your printer profile has no pause G-code, so the pause would do nothing. Add it under Printer settings → Machine G-code → Pause G-code (often M400 then M0 or M601).');
+  const note = `${count} bookmark${count > 1 ? 's' : ''}, ${W} × ${L} mm, ${H.toFixed(2)} mm thick · pauses before layer ${pauseLayer} (${pauseZ.toFixed(2)} mm), after ${under.toFixed(2)} mm`
     + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
   return {look, objects, problems: [...new Set(problems)], note, pauseZ, pauseLayer, under, over, layer};
 }
@@ -679,10 +685,11 @@ function update() {
   rows.bw.classList.toggle('hidden', p.border === 'none');
   $('c2').classList.toggle('hidden', p.colour !== 'two'); $('c2Label').classList.toggle('hidden', p.colour !== 'two');
   $('c1Label').textContent = p.colour === 'two' ? 'Under' : 'Filament';
-  const layer = printer.layer || 0.2, under = p.under * layer;
-  $('layerTip').textContent = `With your ${layer} mm layers: ${under.toFixed(2)} mm under the fabric and ${(p.over * layer).toFixed(2)} mm over it. Two layers under and three over hold most tulle; thin, open tulle holds best.`;
+  const {layer, under, over, pauseZ} = layers();
+  $('layerTip').textContent = `With your ${layer} mm layers: ${under.toFixed(2)} mm under the fabric and ${over.toFixed(2)} mm over it. Two layers under and three over hold most tulle; thin, open tulle holds best.`;
   $('steps').innerHTML = [
-    `<b>Add a pause.</b> After slicing, in the Preview, drag the layer slider to layer ${p.under + 1} (${(under + layer).toFixed(2)} mm), right-click its <b>+</b> and choose <b>Add pause</b>. It stops after ${p.under} layer${p.under > 1 ? 's' : ''}, at ${under.toFixed(2)} mm.`,
+    printer.pauses ? `<b>The pause is added for you,</b> before layer ${p.under + 1} (${pauseZ.toFixed(2)} mm), on the plate the bookmarks go on; you'll see it on the layer slider in the Preview. Keep the layer height at ${layer} mm.`
+      : `<b>Add a pause.</b> After slicing, in the Preview, drag the layer slider to layer ${p.under + 1} (${pauseZ.toFixed(2)} mm), right-click its <b>+</b> and choose <b>Add pause</b>. It stops after ${p.under} layer${p.under > 1 ? 's' : ''}, at ${under.toFixed(2)} mm.`,
     `<b>Have the fabric ready.</b> Fine tulle (polyester or nylon) cut a little bigger than the bookmarks, and tape or bed clips.`,
     `<b>At the pause,</b> lay the tulle flat over the bed, pull it tight and tape it down all round, clear of the nozzle's path. Don't move the printed layers.`,
     `<b>Resume.</b> The next layers print through the tulle and lock it in. Print slowly over it (about 30 mm/s) and leave the fan on.`,
@@ -716,7 +723,10 @@ $('cancel').onclick = () => post({cmd: 'close'});
 $('add').onclick = () => {
   const built = build(false), first = built.objects[0];
   if (!first) return;
-  post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+  const message = Lamp.addMessage(first.name, first.parts, built.objects.slice(1));
+  // The pause for laying the fabric (an older Elslicer ignores it, and the steps say how to add it by hand).
+  message.pauses = [{z: +layers().pauseZ.toFixed(4), message: 'Lay the tulle over the bed, tape it tight, then resume'}];
+  post(message);
 };
 update();
 post({cmd: 'ready'});
