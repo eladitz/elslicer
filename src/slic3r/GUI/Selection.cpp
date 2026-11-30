@@ -1125,6 +1125,10 @@ const std::pair<BoundingBoxf3, Transform3d> &Selection::get_bounding_box_in_curr
 
 std::pair<BoundingBoxf3, Transform3d> Selection::get_bounding_box_in_reference_system(ECoordinatesType type) const
 {
+    // An empty selection has no first volume to take the reference system from (asserts are off in release builds).
+    if (is_empty())
+        return { BoundingBoxf3(), Transform3d::Identity() };
+
     //
     // trafo to current reference system
     //

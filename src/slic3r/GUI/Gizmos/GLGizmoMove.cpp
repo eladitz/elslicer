@@ -160,6 +160,9 @@ void GLGizmoMove3D::on_dragging(const UpdateData& data)
 void GLGizmoMove3D::on_render()
 {
     const Selection& selection = m_parent.get_selection();
+    // The gizmo can still be open for a frame after its object was deleted or replaced.
+    if (selection.is_empty())
+        return;
 
     glsafe(::glClear(GL_DEPTH_BUFFER_BIT));
     glsafe(::glEnable(GL_DEPTH_TEST));
