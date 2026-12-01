@@ -32,6 +32,11 @@
   <h1>Hanukkah Dreidels</h1>
   <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports: the body upside down with its point up, and the stem beside it, standing up, lying on a flat side or in two halves.</p>
 
+  <h3>Size</h3>
+  <div class="seg"><button data-scale="mini">Mini</button><button data-scale="small">Small</button><button data-scale="medium">Medium</button><button data-scale="large">Large</button><button data-scale="giant">Giant</button></div>
+  <label class="check"><input type="checkbox" id="thicken" checked> Thicken thin lines for a 0.4 mm nozzle</label>
+  <p class="tip">Each size is set for a 0.4 mm nozzle: letters, frame and depth at least two nozzle lines wide, and a stem that fits its hole.</p>
+
   <h3>Letters</h3>
   <div class="seg"><button data-set="away">Outside Israel <span class="heb">נ ג ה ש</span></button><button data-set="israel">In Israel <span class="heb">נ ג ה פ</span></button></div>
   <div class="seg"><button data-font="bold">Bold</button><button data-font="classic">Classic</button><button data-font="script">Script</button><button data-font="soft">Soft</button></div>
@@ -98,6 +103,17 @@ const SHAPES = {
   twisted: {corner: 0.18, chamfer: false, twist: 40, barrel: 0, tip: 'spire'},
   faceted: {corner: 0.3, chamfer: true, twist: 0, barrel: 0, tip: 'point'},
 };
+// Sizes made for a 0.4 mm nozzle (lines about 0.45 mm wide): relief depth a whole number of lines, a stem thick
+// enough to stay strong, and the body, point and stem in proportion.
+const LINE = 0.45, MIN_LINE = 0.8;
+const SIZES = {
+  mini:   {S: 20, Hb: 19, T: 12, stemD: 4.5, stemL: 13, depth: 0.9},
+  small:  {S: 28, Hb: 26, T: 17, stemD: 6, stemL: 18, depth: 0.9},
+  medium: {S: 36, Hb: 34, T: 22, stemD: 7, stemL: 22, depth: 1.35},
+  large:  {S: 48, Hb: 45, T: 29, stemD: 9, stemL: 28, depth: 1.35},
+  giant:  {S: 60, Hb: 56, T: 36, stemD: 10, stemL: 34, depth: 1.8},
+};
+const scaleNow = () => Object.keys(SIZES).find(k => Object.entries(SIZES[k]).every(([key, v]) => p[key] === v)) || '';
 const DEFAULTS = {set: 'away', font: 'bold', style: 'raised', depth: 0.9, size: 0.78, shape: 'classic', ...SHAPES.classic,
   S: 28, Hb: 26, T: 17, frame: 'line', top: 'knob', stemD: 6, stemL: 18, fit: 0.25, lie: 'upright', colour: 'one', c1: '#2f5fb3', c2: '#e8c766',
   count: 1, view: 'assembled'};
@@ -136,6 +152,38 @@ function star(g, x, y, r) {
   }
 }
 
+// How much of a picture's ink, in mm², is narrower than two 0.4 mm nozzle lines: what an opening with a disc of
+// diameter MIN_LINE removes, leaving out the small bits every sharp corner and point loses (under 1 mm²).
+function thinArea(g, w, h) {
+  const a = g.getImageData(0, 0, w, h).data, N = w * h, BIG = 1e9, r = MIN_LINE / 2 * RES * 3;
+  const d = new Float32Array(N);
+  // Chamfer distances (3 across, 4 diagonally, so r is in thirds of a pixel), two passes each way.
+  const pass = () => {
+    for (let j = 0; j < h; ++j) for (let i = 0; i < w; ++i) {
+      const k = j * w + i; let v = d[k];
+      if (i > 0) v = Math.min(v, d[k - 1] + 3);
+      if (j > 0) { v = Math.min(v, d[k - w] + 3); if (i > 0) v = Math.min(v, d[k - w - 1] + 4); if (i < w - 1) v = Math.min(v, d[k - w + 1] + 4); }
+      d[k] = v;
+    }
+    for (let j = h - 1; j >= 0; --j) for (let i = w - 1; i >= 0; --i) {
+      const k = j * w + i; let v = d[k];
+      if (i < w - 1) v = Math.min(v, d[k + 1] + 3);
+      if (j < h - 1) { v = Math.min(v, d[k + w] + 3); if (i < w - 1) v = Math.min(v, d[k + w + 1] + 4); if (i > 0) v = Math.min(v, d[k + w - 1] + 4); }
+      d[k] = v;
+    }
+  };
+  const ink = k => a[4 * k + 3] > 127;
+  for (let k = 0; k < N; ++k) d[k] = ink(k) ? BIG : 0;
+  pass();
+  const core = new Uint8Array(N);
+  for (let k = 0; k < N; ++k) core[k] = d[k] > r ? 1 : 0;
+  for (let k = 0; k < N; ++k) d[k] = core[k] ? 0 : BIG;
+  pass();
+  let lost = 0;
+  for (let k = 0; k < N; ++k) if (ink(k) && d[k] > 1.6 * r) ++lost;
+  return lost > RES * RES ? lost / (RES * RES) : 0;
+}
+
 // One face's relief, in mm out from the face (raised) or into it (engraved), over u across the face (as seen from
 // outside, from -half - 1 to half + 1) and z down from the dreidel's top (0 to Hb). Made printable: the edge of a
 // raised letter that faces the bed, and the roof of an engraved one, slope at 45° instead of hanging out flat.
@@ -146,11 +194,11 @@ function facePicture(letter, half) {
   g.setTransform(RES, 0, 0, RES, (half + 1) * RES, 0);
   g.fillStyle = g.strokeStyle = '#fff';
   const straight = half * (1 - (p.chamfer ? p.corner : p.corner * 0.7)), fx = Math.max(3, Math.min(half - 1.4, straight + 0.6));
-  const fy0 = BEVEL + 1.4, fy1 = Hmm - 1.6, lw = 0.9;
+  const fy0 = BEVEL + 1.4, fy1 = Hmm - 1.6, lw = p.S >= 40 ? 3 * LINE : 2 * LINE;
   let ix = fx, iy0 = fy0, iy1 = fy1;
   if (p.frame !== 'none') {
     if (p.frame === 'dots') {
-      for (const y of [fy0 + 0.6, fy1 - 0.6]) for (let k = -2; k <= 2; ++k) { g.beginPath(); g.arc(k * fx * 0.42, y, 0.7, 0, 2 * Math.PI); g.fill(); }
+      for (const y of [fy0 + 0.6, fy1 - 0.6]) for (let k = -2; k <= 2; ++k) { g.beginPath(); g.arc(k * fx * 0.42, y, Math.max(0.7, p.S / 40), 0, 2 * Math.PI); g.fill(); }
       iy0 = fy0 + 2; iy1 = fy1 - 2;
     } else {
       g.lineWidth = lw; g.lineJoin = 'round';
@@ -171,15 +219,22 @@ function facePicture(letter, half) {
   const k = Math.min(boxW / Math.max(1, lw0), boxH / Math.max(1, lh0)), size = 100 * k;
   g.font = font.replace('X', `${size}px`);
   const m2 = g.measureText(letter);
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   const x = -(m2.actualBoundingBoxRight - m2.actualBoundingBoxLeft) / 2, y = (iy0 + iy1) / 2 + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2;
-  g.fillText(letter, x, y);
+  // The letter on its own canvas first, so its thinnest strokes can be found and, if asked, thickened to two lines.
+  const lc = document.createElement('canvas'); lc.width = w; lc.height = h;
+  const lg = lc.getContext('2d');
+  lg.setTransform(RES, 0, 0, RES, (half + 1) * RES, 0);
+  lg.fillStyle = lg.strokeStyle = '#fff'; lg.font = g.font; lg.textAlign = 'left'; lg.textBaseline = 'alphabetic'; lg.lineJoin = 'round';
+  lg.fillText(letter, x, y);
+  let thin = thinArea(lg, w, h), grown = 0;
+  if ($('thicken').checked) while (thin > 0 && grown < 0.8) { grown += 0.1; lg.lineWidth = grown; lg.strokeText(letter, x, y); thin = thinArea(lg, w, h); }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(lc, 0, 0);
   const a = g.getImageData(0, 0, w, h).data, H = new Float32Array(w * h), d = p.depth, dz = 1 / RES;
   for (let k = 0; k < w * h; ++k) H[k] = d * a[4 * k + 3] / 255;
   // Rows run down the face from the dreidel's top, which is the bed when printed (the body prints upside down).
   if (p.style === 'raised') { for (let j = h - 2; j >= 0; --j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j + 1) * w + i] - dz); }
   else { for (let j = 1; j < h; ++j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j - 1) * w + i] - dz); }
-  return {H, w, h, half};
+  return {H, w, h, half, thin, grown};
 }
 function sample(f, u, z) {
   const x = (u + f.half + 1) * RES - 0.5, y = z * RES - 0.5;
@@ -225,7 +280,7 @@ function bodySheets(step) {
   const h0 = p.S / 2, rows = bodyRows(step), D = socketDepth(), rs = socketR();
   const n = 4 * Math.max(16, Math.round(p.S * (1 - p.corner * 0.2) / step));
   const unit = outlinePoints(p.corner, p.chamfer, n);
-  const letters = SETS[p.set], faces = [0, 1, 2, 3].map(q => facePicture(letters[(4 - q) % 4], h0));
+  const letters = SETS[p.set], faces = [0, 1, 2, 3].map(q => facePicture(letters[q], h0));
   const tw = p.twist * Math.PI / 180 / p.Hb;
   const nv = rows.length, base = [], out = [];
   for (let j = 0; j < nv; ++j) {
@@ -275,7 +330,7 @@ function bodySheets(step) {
     }));
   }
   const zTop = rows[nv - 1].z;
-  return {parts, zTop, D};
+  return {parts, zTop, D, faces};
 }
 
 // The stem, standing: the end that goes in the hole on the bed, then the handle with its top.
@@ -344,7 +399,7 @@ function upright(sheets, zTop, dx = 0, dz = 0) {
 function build(preview) {
   const problems = [], step = preview ? 0.35 : Math.max(0.2, 0.2 * Math.sqrt(p.count / 3));
   const t0 = performance.now();
-  const {parts, zTop, D} = bodySheets(step);
+  const {parts, zTop, D, faces} = bodySheets(step);
   // Lying down, the flat is cut 0.6 of the way in, where the side above it overhangs by less than 45°.
   const cut = p.lie === 'flat' ? 0.6 * p.stemD / 2 : p.lie === 'halves' ? 0 : null;
   const stem = stemSheets(step, D, cut), whole = cut === 0 ? stemSheets(step, D) : stem;
@@ -381,6 +436,11 @@ function build(preview) {
   // A twist leans the corners over as they climb; past 45° they would hang in the air.
   const corner = p.S / 2 * (Math.SQRT2 * (1 - p.corner) + p.corner), lean = corner * p.twist * Math.PI / 180 / p.Hb;
   if (lean > 1) problems.push(`The corners lean over more than 45° with this much twist; use less twist or a taller body.`);
+  if (faces.some(f => f.thin > 0))
+    problems.push($('thicken').checked ? 'Some strokes of the letters are still narrower than two 0.4 mm nozzle lines; make the dreidel or the letters bigger, or choose Bold.'
+      : 'Some strokes of the letters are narrower than two 0.4 mm nozzle lines and may not print; tick Thicken thin lines, or make the dreidel bigger.');
+  if (p.depth < MIN_LINE) problems.push('Letters less than 0.8 mm deep are under two 0.4 mm nozzle lines and hardly show.');
+  if (p.stemD < 4.5) problems.push('A stem under 4.5 mm wide is weak with a 0.4 mm nozzle.');
   if (zTop > printer.height) problems.push(`At ${zTop.toFixed(0)} mm it is taller than your printer.`);
   if (p.stemD + 3 > p.S * 0.6) problems.push('The stem is very wide for this body.');
   if (p.lie === 'flat' && (p.top === 'spire' || p.top === 'flame'))
@@ -410,11 +470,12 @@ function slider(parent, key, label, min, max, step) {
   return row;
 }
 const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+seg('scale', v => { Object.assign(p, SIZES[v]); for (const k of Object.keys(SIZES[v])) sliders[k](p[k]); });
 seg('set', v => p.set = v); seg('font', v => p.font = v); seg('style', v => p.style = v); seg('tip', v => p.tip = v);
 seg('frame', v => p.frame = v); seg('top', v => p.top = v); seg('lie', v => p.lie = v); seg('colour', v => p.colour = v); seg('view', v => p.view = v);
 seg('shape', v => { p.shape = v; Object.assign(p, SHAPES[v]); for (const k of ['corner', 'twist']) sliders[k](p[k]); });
 const ls = $('letterSliders');
-slider(ls, 'depth', 'Depth, mm', 0.4, 2, 0.1);
+slider(ls, 'depth', 'Depth, mm', 0.4, 2, 0.05);
 slider(ls, 'size', 'Size', 0.5, 1, 0.01);
 const ss = $('shapeSliders');
 slider(ss, 'S', 'Width, mm', 18, 60, 1);
@@ -429,10 +490,12 @@ slider(st, 'fit', 'Fit, mm', 0, 0.8, 0.05);
 slider($('countSliders'), 'count', 'Dreidels', 1, 8, 1);
 for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update(); };
 $('ridges').onchange = () => update();
+$('thicken').onchange = () => update();
 
 let timer = 0;
 function update() {
   const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+  on('scale', scaleNow());
   for (const k of ['set', 'font', 'style', 'shape', 'tip', 'frame', 'top', 'lie', 'colour', 'view']) on(k, p[k]);
   const two = p.colour === 'two';
   $('c2').classList.toggle('hidden', !two); $('c2Label').classList.toggle('hidden', !two);
