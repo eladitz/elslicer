@@ -2,6 +2,6 @@
   "id": "hanukkah-dreidels",
   "name": "Hanukkah Dreidels",
   "page": "dreidel_maker.html",
-  "version": "1.2.0",
-  "description": "Dreidels that spin and print without supports, in five sizes from mini to giant made for a 0.4 mm nozzle, with thin letter strokes thickened to print: the body upside down with its point up, and a push-in stem beside it, standing up, lying on a flat side or in two halves to glue. The four letters in reading order round the sides, raised or engraved (נ ג ה ש, or פ for Israel) in bold, classic, script or soft lettering; classic, rounded, twisted or faceted bodies with a straight, round or long point; a frame, stars or dots round the letters; a plain, knob, spire or candle-flame stem with grip ridges and an adjustable fit; letters in a second colour; and several to a plate, with the rules for playing."
+  "version": "1.3.0",
+  "description": "Dreidels that spin and print without supports, in five sizes from mini to giant made for a 0.4 mm nozzle, with thin letter strokes thickened to print. Four-sided bodies (classic, rounded, twisted or faceted, with a straight, round or long point) print upside down with a push-in stem beside them, standing up, lying on a flat side or in two halves to glue, or in one piece standing on the stem under a sloped roof. Flat tops (disc, cushion, eight-point star, flower or Star of David) carry the letters on top round the stem and print in one piece standing on their point. The four letters in reading order, raised or engraved (נ ג ה ש, or פ for Israel) in bold, classic, script or soft lettering; a frame, stars or dots round them; a plain, knob, spire or candle-flame stem; letters in a second colour; and several to a plate, with the rules for playing."
 }

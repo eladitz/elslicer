@@ -35,7 +35,10 @@
 
   <h3>Shape</h3>
   <div class="seg"><button data-shape="heart">Heart</button><button data-shape="circle">Round</button><button data-shape="star">Star</button><button data-shape="bear">Teddy</button></div>
-  <div class="seg"><button data-shape="rounded">Rounded square</button><button data-shape="hexagon">Hexagon</button><button data-shape="picture">Your picture</button></div>
+  <div class="seg"><button data-shape="cat">Cat</button><button data-shape="bunny">Bunny</button><button data-shape="butterfly">Butterfly</button><button data-shape="flower">Flower</button></div>
+  <div class="seg"><button data-shape="cloud">Cloud</button><button data-shape="tree">Tree</button><button data-shape="bauble">Bauble</button><button data-shape="gingerbread">Gingerbread</button></div>
+  <div class="seg"><button data-shape="egg">Egg</button><button data-shape="moon">Moon</button><button data-shape="fish">Fish</button><button data-shape="rounded">Square</button></div>
+  <div class="seg"><button data-shape="hexagon">Hexagon</button><button data-shape="picture">Your picture</button></div>
   <div id="pictureRow" class="hidden">
     <div class="seg"><button id="pick">Choose a picture…</button></div>
     <div id="pictureSliders"></div>
@@ -96,7 +99,52 @@ const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255)
 let printer = {bed: [256, 256], height: 256, layer: 0.2};
 
 // Each shape's starting size.
-const SIZES = {heart: [80, 72], circle: [70, 70], star: [90, 86], bear: [70, 84], rounded: [76, 76], hexagon: [80, 70], picture: [80, 80]};
+const SIZES = {heart: [80, 72], circle: [70, 70], star: [90, 86], bear: [70, 84], rounded: [76, 76], hexagon: [80, 70], picture: [80, 80],
+  cat: [74, 92], bunny: [62, 90], butterfly: [90, 72], flower: [84, 84], cloud: [96, 60], tree: [74, 90], bauble: [72, 84],
+  gingerbread: [74, 90], egg: [64, 84], moon: [66, 84], fish: [96, 56]};
+// Shapes built from ellipses [x, y, rx, ry, turn], polygons {poly: [[x, y], ...]}, thick lines {line: [[x, y], ...], width}
+// and cut-outs {cut: [x, y, rx, ry]}, in any units, y up; they are scaled to fill the box asked for.
+const SHALLOW = {gingerbread: 10, moon: 10, bunny: 13, tree: 13};
+const ell = (x, y, rx, ry = rx, turn = 0) => ({ell: [x, y, rx, ry, turn]});
+const FIGURES = {
+  // A chubby cat sitting, its tail curled out to one side.
+  cat: [ell(0, -8, 19, 21), ell(0, -26, 16, 5), ell(0, 16, 15, 12.5),
+    {poly: [[-14.5, 18], [-12, 31], [-3, 26]]}, {poly: [[14.5, 18], [12, 31], [3, 26]]},
+    {line: [[-10, -25], [-20, -24], [-26, -18], [-27, -10]], width: 6.5}],
+  bunny: [ell(0, -14, 16, 15), ell(0, 7, 13, 12), ell(-6, 26, 4.5, 12, 0.18), ell(6, 26, 4.5, 12, -0.18),
+    ell(-9, -28, 7, 3.5), ell(9, -28, 7, 3.5), ell(16, -18, 5)],
+  butterfly: [ell(-14, 8, 15, 11, -0.5), ell(14, 8, 15, 11, 0.5), ell(-10, -10, 10, 8, 0.45), ell(10, -10, 10, 8, -0.45), ell(0, 0, 3, 15),
+    {line: [[-1, 13], [-4, 21], [-8, 24]], width: 3}, {line: [[1, 13], [4, 21], [8, 24]], width: 3}],
+  flower: [...[0, 1, 2, 3, 4, 5].map(k => ell(13 * Math.cos(k * Math.PI / 3 + Math.PI / 2), 13 * Math.sin(k * Math.PI / 3 + Math.PI / 2), 8.5)), ell(0, 0, 10)],
+  cloud: [ell(0, -6, 26, 8), ell(-15, -1, 10), ell(1, 5, 13), ell(16, 0, 10)],
+  tree: [{poly: [[0, 31], [12, 17], [6, 17], [18, 3], [10, 3], [23, -13], [-23, -13], [-10, 3], [-18, 3], [-6, 17], [-12, 17]]},
+    {poly: [[-4.5, -12], [4.5, -12], [4.5, -22], [-4.5, -22]]}],
+  bauble: [ell(0, -4, 22), {poly: [[-6.5, 15], [6.5, 15], [6.5, 23], [-6.5, 23]]}],
+  gingerbread: [ell(0, 21, 8.5), ell(0, 1, 10.5, 13), ell(-12, 7, 9, 4.8, 0.25), ell(12, 7, 9, 4.8, -0.25),
+    ell(-6.5, -16, 5.2, 10, -0.3), ell(6.5, -16, 5.2, 10, 0.3)],
+  egg: [{poly: Array.from({length: 120}, (_, k) => { const t = 2 * Math.PI * k / 120; return [0.76 * Math.cos(t) * (1 - 0.14 * Math.sin(t)), Math.sin(t)]; })}],
+  moon: [ell(0, 0, 20), {cut: [12, 5, 15, 15]}],
+  fish: [ell(-4, 0, 20, 12), {poly: [[12, 0], [27, 12], [24, 0], [27, -12]]}, {poly: [[-8, 10], [2, 17], [6, 9]]}],
+};
+function drawFigure(g, parts, w, l) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const grow = (x, y, r = 0) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); };
+  for (const q of parts) {
+    if (q.ell) { const [x, y, rx, ry, t] = q.ell, c = Math.cos(t), sn = Math.sin(t);
+      const hx = Math.hypot(rx * c, ry * sn), hy = Math.hypot(rx * sn, ry * c); grow(x - hx, y - hy); grow(x + hx, y + hy); }
+    else if (q.poly) for (const [x, y] of q.poly) grow(x, y);
+    else if (q.line) for (const [x, y] of q.line) grow(x, y, q.width / 2);
+  }
+  g.save(); g.scale(w / (x1 - x0), l / (y1 - y0)); g.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+  for (const q of parts) {
+    g.beginPath();
+    if (q.ell) { const [x, y, rx, ry, t] = q.ell; g.ellipse(x, y, rx, ry, t, 0, 2 * Math.PI); g.fill(); }
+    else if (q.poly) { for (const [x, y] of q.poly) g.lineTo(x, y); g.closePath(); g.fill(); }
+    else if (q.line) { g.lineWidth = q.width; g.lineCap = g.lineJoin = 'round'; for (const [x, y] of q.line) g.lineTo(x, y); g.stroke(); }
+    else if (q.cut) { const [x, y, rx, ry] = q.cut; g.globalCompositeOperation = 'destination-out'; g.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI); g.fill(); g.globalCompositeOperation = 'source-over'; }
+  }
+  g.restore();
+}
 const FONTS = {bold: '900 X "Arial Black", "Arial Rounded MT Bold", sans-serif', classic: '700 X Georgia, "Times New Roman", serif',
   script: '700 X "Snell Roundhand", "Brush Script MT", cursive'};
 const DEFAULTS = {shape: 'heart', W: 80, L: 72, round: 2, th: 128, halves: 'one', clips: 4, pattern: 'honeycomb', cell: 5, strand: 1.0,
@@ -121,7 +169,7 @@ function canvasFor(G) {
   const c = document.createElement('canvas'); c.width = G.W; c.height = G.H;
   const g = c.getContext('2d');
   g.setTransform(1 / G.g, 0, 0, -1 / G.g, -G.x0 / G.g + 0.5, G.y1 / G.g + 0.5);
-  g.fillStyle = '#fff';
+  g.fillStyle = g.strokeStyle = '#fff';
   return {c, g};
 }
 const maskOf = (c, G) => { const a = c.getContext('2d').getImageData(0, 0, G.W, G.H).data, m = new Uint8Array(G.W * G.H);
@@ -204,7 +252,8 @@ function drawShape(g, w, l) {
     g.save(); g.scale(w / 42, l / 62); g.translate(0, 0.5);
     for (const [x, y, rx, ry] of parts) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI); g.fill(); }
     g.restore();
-  } else if (s === 'picture' && picture) {
+  } else if (FIGURES[s]) drawFigure(g, FIGURES[s], w, l);
+  else if (s === 'picture' && picture) {
     const c = picture.canvas, k = Math.min(w / c.width, l / c.height);
     g.save(); g.scale(1, -1); g.drawImage(c, -c.width * k / 2, -c.height * k / 2, c.width * k, c.height * k); g.restore();
   }
@@ -250,7 +299,7 @@ function fields(G) {
     const m = g.measureText(words), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
     const k = Math.min(p.L * p.textSize / Math.max(1, th), (p.W - 2 * p.rim) * 0.62 / Math.max(1, tw));
     g.font = font.replace('X', `${100 * k}px`);
-    const m2 = g.measureText(words), dy = p.shape === 'heart' ? p.L * 0.06 : p.shape === 'bear' ? p.L * 0.1 : 0;
+    const m2 = g.measureText(words), dy = p.L * ({heart: 0.06, bear: 0.1, cat: -0.1, bunny: -0.15, bauble: -0.06, tree: -0.1}[p.shape] || 0);
     g.save(); g.scale(1, -1);
     g.fillText(words, -(m2.actualBoundingBoxRight - m2.actualBoundingBoxLeft) / 2, -dy + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2);
     g.restore();
@@ -614,6 +663,8 @@ function slider(parent, key, label, min, max, step) {
 const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
 seg('shape', v => {
   p.shape = v; [p.W, p.L] = SIZES[v]; sliders.W(p.W); sliders.L(p.L);
+  // Narrow shapes start with a shallower bulge, so the mesh doesn't have to stretch too far.
+  if (sliders.depth) sliders.depth(p.depth = SHALLOW[v] || DEFAULTS.depth);
   if (v === 'picture' && !picture) post({cmd: 'pick_image'});
 });
 seg('halves', v => p.halves = v); seg('pattern', v => p.pattern = v); seg('bulge', v => p.bulge = v);
