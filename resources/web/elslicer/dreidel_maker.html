@@ -30,7 +30,7 @@
 <body>
 <div class="side">
   <h1>Hanukkah Dreidels</h1>
-  <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports: the body upside down with its point up, and the stem standing beside it.</p>
+  <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports: the body upside down with its point up, and the stem beside it, standing up, lying on a flat side or in two halves.</p>
 
   <h3>Letters</h3>
   <div class="seg"><button data-set="away">Outside Israel <span class="heb">נ ג ה ש</span></button><button data-set="israel">In Israel <span class="heb">נ ג ה פ</span></button></div>
@@ -49,6 +49,7 @@
   <h3>Stem</h3>
   <div class="seg"><button data-top="dome">Plain</button><button data-top="knob">Knob</button><button data-top="spire">Spire</button><button data-top="flame">Flame</button></div>
   <label class="check"><input type="checkbox" id="ridges" checked> Ridges for a good grip</label>
+  <div class="seg"><button data-lie="upright">Standing up</button><button data-lie="flat">Lying on a flat side</button><button data-lie="halves">In two halves</button></div>
   <div id="stemSliders"></div>
   <p class="tip">The stem pushes into a hole in the top. If it is too tight or too loose, change the fit and print just the stem again.</p>
 
@@ -98,7 +99,7 @@ const SHAPES = {
   faceted: {corner: 0.3, chamfer: true, twist: 0, barrel: 0, tip: 'point'},
 };
 const DEFAULTS = {set: 'away', font: 'bold', style: 'raised', depth: 0.9, size: 0.78, shape: 'classic', ...SHAPES.classic,
-  S: 28, Hb: 26, T: 17, frame: 'line', top: 'knob', stemD: 6, stemL: 18, fit: 0.25, colour: 'one', c1: '#2f5fb3', c2: '#e8c766',
+  S: 28, Hb: 26, T: 17, frame: 'line', top: 'knob', stemD: 6, stemL: 18, fit: 0.25, lie: 'upright', colour: 'one', c1: '#2f5fb3', c2: '#e8c766',
   count: 1, view: 'assembled'};
 const p = {...DEFAULTS};
 const RES = 10;   // pixels a millimetre in the letter pictures
@@ -277,8 +278,8 @@ function bodySheets(step) {
   return {parts, zTop, D};
 }
 
-// The stem, standing as printed: the end that goes in the hole on the bed, then the handle with its top.
-function stemSheets(step, D) {
+// The stem, standing: the end that goes in the hole on the bed, then the handle with its top.
+function stemSheets(step, D, cut = null) {
   const r = p.stemD / 2, zs = D + p.stemL, prof = [[r - 0.4, 0], [r, 0.4]];
   const shaftN = Math.max(4, Math.ceil((zs - 0.4) / step));
   for (let k = 1; k <= shaftN; ++k) prof.push([r, 0.4 + (zs - 0.4) * k / shaftN]);
@@ -310,11 +311,25 @@ function stemSheets(step, D) {
     const on = smooth(D + 0.3, D + 1.3, z) * (1 - smooth(zs - 1.2, zs - 0.2, z));
     return rr + 0.35 * on * Math.cos(8 * a);
   };
+  // With a cut, everything below y = -cut is sliced off, leaving a flat side to lie on (a cut of 0 is half the stem).
+  // The inside of the sheet then runs through the middle of what is left rather than along the axis.
   const revolve = list => Lamp.sheet(segs, list.length, true, (i, j, front) => {
-    const a = 2 * Math.PI * i / segs, [rr, z] = list[j], q = front ? radius(rr, z, a) : 0;
-    return [q * Math.cos(a), q * Math.sin(a), z];
+    const a = 2 * Math.PI * i / segs, [rr, z] = list[j];
+    if (!front) return [0, cut === null ? 0 : (Math.max(-cut, -rr) + rr) / 2, z];
+    const q = radius(rr, z, a), y = q * Math.sin(a);
+    return [q * Math.cos(a), cut === null ? y : Math.max(y, -cut), z];
   });
   return {shaft: revolve(prof.slice(0, split + 1)), top: revolve(prof.slice(split)), height: prof[prof.length - 1][1]};
+}
+
+// A cut stem laid on its flat side for printing: turned a quarter about x, so the cut is on the bed and the stem points
+// along -y, then moved by (dx, dy).
+function laid(sheets, cut, dx = 0, dy = 0) {
+  return sheets.map(s => {
+    const pos = new Float32Array(s.pos.length);
+    for (let k = 0; k < pos.length; k += 3) { pos[k] = s.pos[k] + dx; pos[k + 1] = -s.pos[k + 2] + dy; pos[k + 2] = s.pos[k + 1] + cut; }
+    return {...s, pos};
+  });
 }
 
 // Sheets turned to stand the right way up, the point down, for the preview.
@@ -329,7 +344,14 @@ function upright(sheets, zTop, dx = 0, dz = 0) {
 function build(preview) {
   const problems = [], step = preview ? 0.35 : Math.max(0.2, 0.2 * Math.sqrt(p.count / 3));
   const t0 = performance.now();
-  const {parts, zTop, D} = bodySheets(step), stem = stemSheets(step, D);
+  const {parts, zTop, D} = bodySheets(step);
+  // Lying down, the flat is cut 0.6 of the way in, where the side above it overhangs by less than 45°.
+  const cut = p.lie === 'flat' ? 0.6 * p.stemD / 2 : p.lie === 'halves' ? 0 : null;
+  const stem = stemSheets(step, D, cut), whole = cut === 0 ? stemSheets(step, D) : stem;
+  const R = p.stemD / 2 + 3, apart = 2 * R + 4;
+  // The stem pieces as printed, each a list of [shaft, top], beside the body.
+  const pieces = cut === null ? [[[stem.shaft], [stem.top]]]
+    : (cut === 0 ? [0, 1] : [0]).map(n => [laid([stem.shaft], cut, n * apart, stem.height / 2), laid([stem.top], cut, n * apart, stem.height / 2)]);
   const two = p.colour === 'two', c1 = hexColour(p.c1), c2 = hexColour(two ? p.c2 : p.c1);
   const look = [], objects = [];
   if (preview) {
@@ -337,20 +359,23 @@ function build(preview) {
       look.push({sheets: upright(parts.body, zTop), colour: c1});
       if (parts.letters.length) look.push({sheets: upright(parts.letters, zTop), colour: c2});
       const lift = zTop - D;
-      look.push({sheets: Lamp.moved([stem.shaft], 0, 0, lift), colour: c1}, {sheets: Lamp.moved([stem.top], 0, 0, lift), colour: c2});
+      look.push({sheets: Lamp.moved([whole.shaft], 0, 0, lift), colour: c1}, {sheets: Lamp.moved([whole.top], 0, 0, lift), colour: c2});
     } else {
       const gap = p.S / 2 + p.stemD + 6;
       look.push({sheets: Lamp.moved(parts.body, -gap / 2), colour: c1});
       if (parts.letters.length) look.push({sheets: Lamp.moved(parts.letters, -gap / 2), colour: c2});
-      look.push({sheets: Lamp.moved([stem.shaft], gap), colour: c1}, {sheets: Lamp.moved([stem.top], gap), colour: c2});
+      for (const [shaft, top] of pieces) look.push({sheets: Lamp.moved(shaft, gap), colour: c1}, {sheets: Lamp.moved(top, gap), colour: c2});
     }
   } else {
     for (let n = 0; n < p.count; ++n) {
       const tag = p.count > 1 ? ` ${n + 1}` : '';
       objects.push({name: `Dreidel${tag}`, parts: [{name: 'Body', ...(two ? {extruder: 1} : {}), sheets: parts.body},
         ...(two ? [{name: 'Letters', extruder: 2, sheets: parts.letters}] : [])]});
-      objects.push({name: `Dreidel stem${tag}`, parts: two ? [{name: 'Stem', extruder: 1, sheets: [stem.shaft]}, {name: 'Stem top', extruder: 2, sheets: [stem.top]}]
-        : [{name: 'Stem', sheets: [stem.shaft, stem.top]}]});
+      pieces.forEach(([shaft, top], h) => {
+        const half = pieces.length > 1 ? `, half ${h + 1}` : '';
+        objects.push({name: `Dreidel stem${tag}${half}`, parts: two ? [{name: 'Stem', extruder: 1, sheets: shaft}, {name: 'Stem top', extruder: 2, sheets: top}]
+          : [{name: 'Stem', sheets: [...shaft, ...top]}]});
+      });
     }
   }
   // A twist leans the corners over as they climb; past 45° they would hang in the air.
@@ -358,6 +383,8 @@ function build(preview) {
   if (lean > 1) problems.push(`The corners lean over more than 45° with this much twist; use less twist or a taller body.`);
   if (zTop > printer.height) problems.push(`At ${zTop.toFixed(0)} mm it is taller than your printer.`);
   if (p.stemD + 3 > p.S * 0.6) problems.push('The stem is very wide for this body.');
+  if (p.lie === 'flat' && (p.top === 'spire' || p.top === 'flame'))
+    problems.push(`The thin point of the ${p.top} doesn’t reach the flat side, so it hangs a little above the bed; two halves print it cleanly.`);
   const total = zTop + stem.height - D;
   const note = `${p.count} dreidel${p.count > 1 ? 's' : ''} · body ${p.S} × ${p.S} mm, ${total.toFixed(0)} mm tall with its stem · `
     + `stem ${p.stemD} mm in a ${(2 * socketR()).toFixed(2)} mm hole ${D.toFixed(0)} mm deep`
@@ -384,7 +411,7 @@ function slider(parent, key, label, min, max, step) {
 }
 const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
 seg('set', v => p.set = v); seg('font', v => p.font = v); seg('style', v => p.style = v); seg('tip', v => p.tip = v);
-seg('frame', v => p.frame = v); seg('top', v => p.top = v); seg('colour', v => p.colour = v); seg('view', v => p.view = v);
+seg('frame', v => p.frame = v); seg('top', v => p.top = v); seg('lie', v => p.lie = v); seg('colour', v => p.colour = v); seg('view', v => p.view = v);
 seg('shape', v => { p.shape = v; Object.assign(p, SHAPES[v]); for (const k of ['corner', 'twist']) sliders[k](p[k]); });
 const ls = $('letterSliders');
 slider(ls, 'depth', 'Depth, mm', 0.4, 2, 0.1);
@@ -406,7 +433,7 @@ $('ridges').onchange = () => update();
 let timer = 0;
 function update() {
   const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
-  for (const k of ['set', 'font', 'style', 'shape', 'tip', 'frame', 'top', 'colour', 'view']) on(k, p[k]);
+  for (const k of ['set', 'font', 'style', 'shape', 'tip', 'frame', 'top', 'lie', 'colour', 'view']) on(k, p[k]);
   const two = p.colour === 'two';
   $('c2').classList.toggle('hidden', !two); $('c2Label').classList.toggle('hidden', !two);
   $('c1Label').textContent = two ? 'Dreidel' : 'Filament';
@@ -415,7 +442,11 @@ function update() {
     : 'For coloured letters with one filament, choose Engraved and fill them with acrylic paint, wiping the face clean.';
   const last = SETS[p.set][3];
   $('steps').innerHTML = [
-    '<b>Print with no supports.</b> The body lies on its top with the point up, and the stem stands beside it. A brim helps the stem stay put.',
+    '<b>Print with no supports.</b> The body lies on its top with the point up, and '
+      + {upright: 'the stem stands beside it. A brim helps the stem stay put.',
+         flat: 'the stem lies beside it on its flat side, which grips the bed well.',
+         halves: 'the two halves of the stem lie beside it, flat side down.'}[p.lie],
+    ...(p.lie === 'halves' ? ['<b>Glue the halves</b> flat face to flat face with superglue, lining up the edges, and let it set before you push it in.'] : []),
     '<b>Push the stem in.</b> Snug is right. If it won’t go, raise the fit by 0.1 mm; if it is loose, add a drop of glue.',
     '<b>To play,</b> everyone puts a coin, nut or sweet in the pot and takes turns to spin:',
     `<span class="heb">נ</span> nun, nothing · <span class="heb">ג</span> gimel, take the pot · <span class="heb">ה</span> hei, take half · `
