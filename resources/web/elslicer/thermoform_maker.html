@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thermoform Shapes</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; flex-wrap: wrap; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .textrow { display: flex; gap: 8px; margin: 6px 0; }
+  .textrow input { flex: 1; min-width: 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas#canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.steps { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+  ol.steps b { color: var(--text, #e8e8ea); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Thermoform Shapes</h1>
+  <p class="sub" style="margin-bottom:8px">Print a flat shape with an open mesh inside a solid rim, warm it, and press it over the form to make a bowl, or two halves that clip together into a hollow shape. The form and the two frames that hold the rim come with it.</p>
+
+  <h3>Shape</h3>
+  <div class="seg"><button data-shape="heart">Heart</button><button data-shape="circle">Round</button><button data-shape="star">Star</button><button data-shape="bear">Teddy</button></div>
+  <div class="seg"><button data-shape="rounded">Rounded square</button><button data-shape="hexagon">Hexagon</button><button data-shape="picture">Your picture</button></div>
+  <div id="pictureRow" class="hidden">
+    <div class="seg"><button id="pick">Choose a picture…</button></div>
+    <div id="pictureSliders"></div>
+    <label class="check"><input type="checkbox" id="inv"> Use the light parts instead of the dark</label>
+  </div>
+  <div id="shapeSliders"></div>
+  <label class="check"><input type="checkbox" id="hanger" checked> A loop to hang it by</label>
+
+  <h3>Make</h3>
+  <div class="seg"><button data-halves="one">A bowl</button><button data-halves="two">Two halves, clipped together</button></div>
+  <div id="clipSliders"></div>
+
+  <h3>Mesh</h3>
+  <div class="seg"><button data-pattern="honeycomb">Honeycomb</button><button data-pattern="dots">Round holes</button><button data-pattern="diamonds">Diamonds</button><button data-pattern="squares">Squares</button></div>
+  <div id="meshSliders"></div>
+
+  <h3>Bulge</h3>
+  <div class="seg"><button data-bulge="dome">Dome</button><button data-bulge="pillow">Pillow</button></div>
+  <div id="bulgeSliders"></div>
+
+  <h3>Letter or name</h3>
+  <div class="textrow"><input type="text" id="text" placeholder="Leave empty for all mesh" maxlength="12"></div>
+  <div class="seg"><button data-font="bold">Bold</button><button data-font="classic">Classic</button><button data-font="script">Script</button></div>
+  <div id="textSliders"></div>
+  <label class="check" id="bothRow"><input type="checkbox" id="both"> On both halves</label>
+
+  <h3>Mold</h3>
+  <label class="check"><input type="checkbox" id="mold" checked> Add the form and the two frames</label>
+  <p class="tip">Print them once and keep them; untick this to print more shapes for the same mold.</p>
+
+  <h3>Colour</h3>
+  <div class="colours"><span>Shape</span><input type="color" id="c1" value="#e86a8a"><span>Mold</span><input type="color" id="c2" value="#8f949c"></div>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="formed">Finished</button><button data-view="stack">How it goes together</button><button data-view="printed">As printed</button></div>
+
+  <h3>Printing and forming</h3>
+  <ol class="steps" id="steps"></ol>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="studioview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+// Each shape's starting size.
+const SIZES = {heart: [80, 72], circle: [70, 70], star: [90, 86], bear: [70, 84], rounded: [76, 76], hexagon: [80, 70], picture: [80, 80]};
+const FONTS = {bold: '900 X "Arial Black", "Arial Rounded MT Bold", sans-serif', classic: '700 X Georgia, "Times New Roman", serif',
+  script: '700 X "Snell Roundhand", "Brush Script MT", cursive'};
+const DEFAULTS = {shape: 'heart', W: 80, L: 72, round: 2, th: 128, halves: 'one', clips: 4, pattern: 'honeycomb', cell: 5, strand: 1.0,
+  rim: 5, t: 1.0, bulge: 'dome', depth: 16, puff: 12, font: 'bold', textSize: 0.38, c1: '#e86a8a', c2: '#8f949c', view: 'formed'};
+const p = {...DEFAULTS};
+// The mold: frames' margin round the shape, their thickness, the form's base, room for the mesh between frame and
+// form, room round the piece in its pocket, and the pins that line the frames up.
+const M = 8, F1 = 4, F2 = 3, BASE = 3, GAP = 0.6, POCKET = 0.4, PIN_R = 1.5, PIN_H = 3, PIN_HOLE = 2.0;
+const HANG_R = 4.5, HANG_HOLE = 2.0;
+let picture = null;   // {canvas} white where the picture is solid
+
+// ---------------------------------------------------------------------------------------------------------------
+// Distances. A grid of points g mm apart over [-X, X] in x (symmetric, so a column's mirror is a column) and down from
+// y1 in y; point (i, j) is at (x0 + i g, y1 - j g). Shapes are drawn on a canvas with one pixel round each point.
+function grid(X, yLo, yHi, g) {
+  X = g * Math.ceil(X / g);
+  const W = Math.round(2 * X / g) + 1, H = Math.ceil((yHi - yLo) / g) + 1;
+  return {W, H, x0: -X, y1: yHi, g};
+}
+const gx = (G, i) => G.x0 + i * G.g, gy = (G, j) => G.y1 - j * G.g;
+function canvasFor(G) {
+  const c = document.createElement('canvas'); c.width = G.W; c.height = G.H;
+  const g = c.getContext('2d');
+  g.setTransform(1 / G.g, 0, 0, -1 / G.g, -G.x0 / G.g + 0.5, G.y1 / G.g + 0.5);
+  g.fillStyle = '#fff';
+  return {c, g};
+}
+const maskOf = (c, G) => { const a = c.getContext('2d').getImageData(0, 0, G.W, G.H).data, m = new Uint8Array(G.W * G.H);
+  for (let k = 0; k < m.length; ++k) m[k] = a[4 * k + 3] > 127 ? 1 : 0; return m; };
+
+// Squared distance along a line to the nearest seed (Felzenszwalb and Huttenlocher).
+function dt1(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; ++q) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { --k; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    ++k; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; ++q) { while (z[k + 1] < q) ++k; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+}
+function edt(mask, W, H, seed) {
+  const n = Math.max(W, H), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const out = new Float64Array(W * H);
+  for (let k = 0; k < out.length; ++k) out[k] = mask[k] === seed ? 0 : 1e20;
+  for (let i = 0; i < W; ++i) { for (let j = 0; j < H; ++j) f[j] = out[j * W + i]; dt1(f, H, d, v, z); for (let j = 0; j < H; ++j) out[j * W + i] = d[j]; }
+  for (let j = 0; j < H; ++j) { const o = j * W; for (let i = 0; i < W; ++i) f[i] = out[o + i]; dt1(f, W, d, v, z); for (let i = 0; i < W; ++i) out[o + i] = d[i]; }
+  return out;
+}
+// Signed distance to the mask's outline in mm, positive inside.
+function sdfOf(mask, G) {
+  const a = edt(mask, G.W, G.H, 0), b = edt(mask, G.W, G.H, 1), s = new Float32Array(mask.length);
+  for (let k = 0; k < s.length; ++k) s[k] = mask[k] ? (Math.sqrt(a[k]) - 0.5) * G.g : -(Math.sqrt(b[k]) - 0.5) * G.g;
+  return s;
+}
+const level = (s, v) => Uint8Array.from(s, x => x >= v ? 1 : 0);
+// Corners rounded to radius r, inside and out: closed, then opened.
+function rounded(s, G, r) {
+  if (r <= 0) return s;
+  s = sdfOf(level(s, -r), G); s = sdfOf(level(s, r), G);
+  s = sdfOf(level(s, r), G); return sdfOf(level(s, -r), G);
+}
+function fillHoles(m, W, H) {
+  const seen = new Uint8Array(m.length), stack = [];
+  const push = n => { if (!m[n] && !seen[n]) { seen[n] = 1; stack.push(n); } };
+  for (let i = 0; i < W; ++i) { push(i); push((H - 1) * W + i); }
+  for (let j = 0; j < H; ++j) { push(j * W); push(j * W + W - 1); }
+  while (stack.length) { const n = stack.pop(), i = n % W;
+    if (i > 0) push(n - 1); if (i < W - 1) push(n + 1); if (n >= W) push(n - W); if (n < m.length - W) push(n + W); }
+  for (let n = 0; n < m.length; ++n) if (!m[n] && !seen[n]) m[n] = 1;
+  return m;
+}
+function flipped(a, G) {
+  const out = new a.constructor(a.length);
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) out[j * G.W + i] = a[j * G.W + G.W - 1 - i];
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The outline, w by l mm, centred on the origin, y up.
+function fitPoly(g, pts, w, l) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  g.beginPath();
+  for (const [x, y] of pts) g.lineTo((x - (x0 + x1) / 2) * w / (x1 - x0), (y - (y0 + y1) / 2) * l / (y1 - y0));
+  g.closePath(); g.fill();
+}
+function drawShape(g, w, l) {
+  const s = p.shape;
+  if (s === 'circle') { g.beginPath(); g.ellipse(0, 0, w / 2, l / 2, 0, 0, 2 * Math.PI); g.fill(); }
+  else if (s === 'rounded') { g.beginPath(); g.roundRect(-w / 2, -l / 2, w, l, Math.min(w, l) * 0.2); g.fill(); }
+  else if (s === 'hexagon') fitPoly(g, [0, 1, 2, 3, 4, 5].map(k => [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3)]), w, l);
+  else if (s === 'heart') {
+    const pts = [];
+    for (let k = 0; k < 360; ++k) { const t = 2 * Math.PI * k / 360;
+      pts.push([16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)]); }
+    fitPoly(g, pts, w, l);
+  } else if (s === 'star') {
+    const pts = [];
+    for (let k = 0; k < 10; ++k) { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.5 : 1; pts.push([r * Math.cos(a), r * Math.sin(a)]); }
+    fitPoly(g, pts, w, l);
+  } else if (s === 'bear') {
+    // Head, ears, body, arms and feet, as circles, in a box 42 wide and 62 tall.
+    const parts = [[0, 15, 13, 12], [-11, 25, 6, 6], [11, 25, 6, 6], [0, -9, 15, 16], [-14, -2, 6.5, 6.5], [14, -2, 6.5, 6.5], [-9, -24, 7.5, 7], [9, -24, 7.5, 7]];
+    g.save(); g.scale(w / 42, l / 62); g.translate(0, 0.5);
+    for (const [x, y, rx, ry] of parts) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI); g.fill(); }
+    g.restore();
+  } else if (s === 'picture' && picture) {
+    const c = picture.canvas, k = Math.min(w / c.width, l / c.height);
+    g.save(); g.scale(1, -1); g.drawImage(c, -c.width * k / 2, -c.height * k / 2, c.width * k, c.height * k); g.restore();
+  }
+}
+// Where the hanging loop goes: just above the top of the shape on its middle line, or above its top point nearest
+// the middle when the shape doesn't reach the middle line.
+function hangerAt(mask, G) {
+  const i = Math.round(-G.x0 / G.g);
+  for (let j = 0; j < G.H; ++j) if (mask[j * G.W + i]) return [0, gy(G, j) + HANG_R + 0.3];
+  for (let j = 0; j < G.H; ++j) {
+    let best = -1;
+    for (let k = 0; k < G.W; ++k) if (mask[j * G.W + k] && (best < 0 || Math.abs(k - i) < Math.abs(best - i))) best = k;
+    if (best >= 0) return [gx(G, best), gy(G, j) + HANG_R + 0.3];
+  }
+  return [0, p.L / 2];
+}
+const usesHanger = () => $('hanger').checked;
+// The shape's distances on grid G: the outline (with its loop, corners rounded), and the letters'.
+function fields(G) {
+  let {c, g} = canvasFor(G);
+  drawShape(g, p.W, p.L);
+  let mask = fillHoles(maskOf(c, G), G.W, G.H);
+  if (!mask.some(v => v)) return null;
+  // A shape is one piece: of anything in several parts, only the largest is kept.
+  mask = largestPart(mask, G.W, G.H).mask;
+  let hang = null;
+  if (usesHanger()) {
+    hang = hangerAt(mask, G);
+    // The loop, on a short stem down into the shape so rounding the corners can't cut it off.
+    g.beginPath(); g.arc(hang[0], hang[1], HANG_R, 0, 2 * Math.PI); g.fill();
+    g.fillRect(hang[0] - HANG_R * 0.5, hang[1] - HANG_R - 2.5, HANG_R, HANG_R + 2.5);
+    mask = largestPart(fillHoles(maskOf(c, G), G.W, G.H), G.W, G.H).mask;
+  }
+  let sdf = rounded(sdfOf(mask, G), G, p.round);
+  // Rounding can cut a thin neck; what it cuts off is dropped.
+  if (p.round > 0) sdf = sdfOf(largestPart(level(sdf, 0), G.W, G.H).mask, G);
+  let text = null;
+  const words = $('text').value.trim();
+  if (words) {
+    ({c, g} = canvasFor(G));
+    const font = FONTS[p.font];
+    g.font = font.replace('X', '100px');
+    const m = g.measureText(words), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const k = Math.min(p.L * p.textSize / Math.max(1, th), (p.W - 2 * p.rim) * 0.62 / Math.max(1, tw));
+    g.font = font.replace('X', `${100 * k}px`);
+    const m2 = g.measureText(words), dy = p.shape === 'heart' ? p.L * 0.06 : p.shape === 'bear' ? p.L * 0.1 : 0;
+    g.save(); g.scale(1, -1);
+    g.fillText(words, -(m2.actualBoundingBoxRight - m2.actualBoundingBoxLeft) / 2, -dy + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2);
+    g.restore();
+    text = sdfOf(maskOf(c, G), G);
+  }
+  return {G, sdf, text, hang};
+}
+function largestPart(m, W, H) {
+  const label = new Int32Array(m.length);
+  let count = 0, best = 0, bestSize = 0;
+  for (let s = 0; s < m.length; ++s) {
+    if (!m[s] || label[s]) continue;
+    const stack = [s], id = ++count;
+    let size = 0;
+    label[s] = id;
+    while (stack.length) {
+      const n = stack.pop(), i = n % W;
+      ++size;
+      for (const q of [i > 0 ? n - 1 : -1, i < W - 1 ? n + 1 : -1, n - W, n + W])
+        if (q >= 0 && q < m.length && m[q] && !label[q]) { label[q] = id; stack.push(q); }
+    }
+    if (size > bestSize) { bestSize = size; best = id; }
+  }
+  return {mask: Uint8Array.from(label, v => v === best ? 1 : 0), count};
+}
+
+// How solid the mesh is at (x, y): positive on a strand, negative in a hole.
+function strand(x, y) {
+  const a = p.cell, hole = (a - p.strand) / 2;
+  if (p.pattern === 'squares' || p.pattern === 'diamonds') {
+    if (p.pattern === 'diamonds') [x, y] = [(x + y) / Math.SQRT2, (x - y) / Math.SQRT2];
+    return Math.max(Math.abs(x - a * Math.round(x / a)), Math.abs(y - a * Math.round(y / a))) - hole;
+  }
+  // A triangular lattice of cell centres: hexagonal cells, or round holes.
+  const h = a * Math.sqrt(3) / 2, v = y / h, u = x / a - v / 2, fu = Math.floor(u), fv = Math.floor(v);
+  let best = Infinity, dx = 0, dy = 0;
+  for (const [ku, kv] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const cx = (fu + ku + (fv + kv) / 2) * a, cy = (fv + kv) * h, d = (x - cx) ** 2 + (y - cy) ** 2;
+    if (d < best) { best = d; dx = x - cx; dy = y - cy; }
+  }
+  if (p.pattern === 'dots') return Math.sqrt(best) - hole;
+  return Math.max(Math.abs(dx), Math.abs(dx / 2 + dy * Math.sqrt(3) / 2), Math.abs(dx / 2 - dy * Math.sqrt(3) / 2)) - hole;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A height field made solid where S >= 0, between lo and hi, each point moved by warp ({x, y, z}, per point) when
+// given. Its outline follows S's
+// zero line rather than the grid: each empty point beside a solid one slides onto the line and lies flat.
+function fieldSheet(G, S, lo, hi, warp) {
+  const {W, H} = G;
+  S = Float32Array.from(S); lo = Float32Array.from(lo); hi = Float32Array.from(hi);
+  const full = n => S[n] >= 0 && hi[n] > lo[n];
+  // Where an edge between two empty points has solid triangles on both sides (a mesh hole cut thin by the rim, the
+  // corner of a frame's opening, two solids touching corner to corner), the two solids would meet at a seam with no
+  // thickness. The gap there is narrower than a line can print, so one end of the edge is filled. Each grid square is
+  // split along (i, j)-(i + 1, j + 1), as Lamp.sheet and the app split it.
+  const fill = (n, x, y) => { S[n] = 1e-3; lo[n] = Math.min(lo[x], lo[y]); hi[n] = Math.max(hi[x], hi[y]); };
+  for (let changed = true, pass = 0; changed && pass < 8; ++pass) {
+    changed = false;
+    const check = (u, v, x, y) => {
+      if (full(u) || full(v) || !full(x) || !full(y)) return;
+      fill(S[u] >= S[v] ? u : v, x, y); changed = true;
+    };
+    for (let j = 0; j < H; ++j)
+      for (let i = 0; i < W; ++i) {
+        const n = j * W + i;
+        // Across the square's top: the triangle under it has (i + 1, j + 1), the one over it (i, j - 1).
+        if (i + 1 < W && j > 0 && j + 1 < H) check(n, n + 1, n + W + 1, n - W);
+        // Down its left side: (i + 1, j + 1) to the right, (i - 1, j) to the left.
+        if (j + 1 < H && i > 0 && i + 1 < W) check(n, n + W, n + W + 1, n - 1);
+        // Its diagonal: (i + 1, j) on one side, (i, j + 1) on the other.
+        if (i + 1 < W && j + 1 < H) check(n, n + W + 1, n + 1, n + W);
+      }
+  }
+  let i0 = W, i1 = -1, j0 = H, j1 = -1;
+  for (let j = 0; j < H; ++j) for (let i = 0; i < W; ++i) if (full(j * W + i)) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  if (i1 < 0) return null;
+  i0 = Math.max(0, i0 - 1); i1 = Math.min(W - 1, i1 + 1); j0 = Math.max(0, j0 - 1); j1 = Math.min(H - 1, j1 + 1);
+  const w = i1 - i0 + 1, h = j1 - j0 + 1, X = new Float32Array(w * h), Y = new Float32Array(w * h), Z0 = new Float32Array(w * h), Z1 = new Float32Array(w * h);
+  for (let j = j0; j <= j1; ++j)
+    for (let i = i0; i <= i1; ++i) {
+      const n = j * W + i, m = (j - j0) * w + (i - i0), up = warp ? warp.z[n] : 0;
+      X[m] = gx(G, i) + (warp ? warp.x[n] : 0); Y[m] = gy(G, j) + (warp ? warp.y[n] : 0);
+      if (full(n)) { Z0[m] = lo[n] + up; Z1[m] = hi[n] + up; continue; }
+      let sx = 0, sy = 0, count = 0, z = Infinity;
+      for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const ii = i + di, jj = j + dj, q = jj * W + ii;
+        if (ii < 0 || ii >= W || jj < 0 || jj >= H || !full(q)) continue;
+        const f = S[q] > S[n] ? Math.max(0.05, Math.min(0.9, S[n] / (S[n] - S[q]))) : 0.5;
+        sx += di * f; sy += dj * f; ++count; z = Math.min(z, lo[q]);
+      }
+      if (count) { X[m] += sx / count * G.g; Y[m] -= sy / count * G.g; }
+      Z0[m] = Z1[m] = (count ? z : 0) + up;
+    }
+  return Lamp.sheet(w, h, false, (i, j, front) => { const m = j * w + i; return [X[m], Y[m], front ? Z1[m] : Z0[m]]; });
+}
+
+// The bulge over the form's footprint, d mm in from its edge: R is how far in it rounds over.
+const profile = (d, R) => d <= 0 ? 0 : p.depth * Math.sqrt(Math.max(0, 1 - (1 - Math.min(d, R) / R) ** 2));
+const formIn = s => s - p.rim - p.t - GAP;   // in from the form's edge, from in from the shape's edge
+const pocketDepth = () => Math.max(0.4, p.t - 0.2);
+const bulgeR = maxIn => p.bulge === 'dome' ? maxIn : Math.min(p.puff, maxIn);
+
+// Where each point of the flat piece goes when formed, for the preview. The top of the form touches the mesh first and
+// holds it, so the mesh there (and a letter on it) keeps its size, and the stretching gathers towards the rim: a point
+// d mm in, below a ridge L mm in, goes f(d / L) along the curved surface from the edge, where f is 0 at the edge, the
+// whole length of the surface at the ridge, and grows 1 mm for 1 mm there. The ridge stays put, so the two sides of a
+// narrow arm meet there.
+function formedWarp(F, R, maxIn) {
+  const {G, sdf} = F, N = sdf.length, STEPS = 400, arc = new Float64Array(STEPS + 1);
+  for (let k = 1; k <= STEPS; ++k) {
+    const a = maxIn * (k - 1) / STEPS, b = maxIn * k / STEPS;
+    arc[k] = arc[k - 1] + Math.hypot(b - a, profile(b, R) - profile(a, R));
+  }
+  const along = d => { const x = Math.max(0, Math.min(STEPS, d / maxIn * STEPS)), k = Math.min(STEPS - 1, Math.floor(x)); return arc[k] + (arc[k + 1] - arc[k]) * (x - k); };
+  const back = a => { let lo = 0, hi = STEPS; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arc[m] <= a) lo = m; else hi = m; }
+    return maxIn * (lo + (arc[hi] > arc[lo] ? (a - arc[lo]) / (arc[hi] - arc[lo]) : 0)) / STEPS; };
+  // The ridge each point climbs to: from the deepest points down, each takes the ridge of its highest neighbour.
+  const d = Float32Array.from(sdf, v => Math.min(formIn(v), maxIn)), ridge = Float32Array.from(d);
+  const order = [];
+  for (let n = 0; n < N; ++n) if (d[n] > 0) order.push(n);
+  order.sort((a, b) => d[b] - d[a]);
+  for (const n of order) {
+    const i = n % G.W;
+    let best = -1;
+    for (const q of [n - 1, n + 1, n - G.W, n + G.W, n - G.W - 1, n - G.W + 1, n + G.W - 1, n + G.W + 1]) {
+      const qi = q % G.W;
+      if (q < 0 || q >= N || Math.abs(qi - i) > 1 || d[q] <= d[n]) continue;
+      if (best < 0 || d[q] > d[best]) best = q;
+    }
+    if (best >= 0) ridge[n] = Math.max(ridge[n], ridge[best]);
+  }
+  const x = new Float32Array(N), y = new Float32Array(N), z = new Float32Array(N);
+  for (let j = 1; j + 1 < G.H; ++j)
+    for (let i = 1; i + 1 < G.W; ++i) {
+      const n = j * G.W + i;
+      if (d[n] <= 0) continue;
+      const L = Math.max(ridge[n], d[n]), A = along(L), u = 1 - d[n] / L, to = back(A - L * u - (A - L) * u * u);
+      // In towards the edge: down the slope of the distance.
+      const ux = (sdf[n + 1] - sdf[n - 1]) / 2, uy = (sdf[n - G.W] - sdf[n + G.W]) / 2, l = Math.hypot(ux, uy) || 1;
+      x[n] = -(d[n] - to) * ux / l; y[n] = -(d[n] - to) * uy / l; z[n] = profile(to, R);
+    }
+  return {x, y, z};
+}
+
+// The flat piece: the rim solid, the mesh inside it, the letters solid; with the loop's hole.
+function pieceS(F, withText) {
+  const {G, sdf, text, hang} = F, S = new Float32Array(sdf.length);
+  for (let j = 0; j < G.H; ++j)
+    for (let i = 0; i < G.W; ++i) {
+      const n = j * G.W + i, x = gx(G, i), y = gy(G, j);
+      let inner = Math.max(p.rim - sdf[n], strand(x, y));
+      if (withText && text) inner = Math.max(inner, text[n]);
+      let s = Math.min(sdf[n], inner);
+      if (hang) s = Math.min(s, Math.hypot(x - hang[0], y - hang[1]) - HANG_HOLE);
+      S[n] = s;
+    }
+  return S;
+}
+
+// The pins that line up the frames: three, round the middle of the frames' margin.
+function pinsFor(F) {
+  const {G, sdf} = F, want = -(POCKET + (M - POCKET) / 2), best = [null, null, null], score = [Infinity, Infinity, Infinity];
+  const aims = [Math.PI / 2, Math.PI * 7 / 6, Math.PI * 11 / 6];
+  for (let j = 0; j < G.H; ++j)
+    for (let i = 0; i < G.W; ++i) {
+      const n = j * G.W + i;
+      if (Math.abs(sdf[n] - want) > G.g) continue;
+      const x = gx(G, i), y = gy(G, j), a = Math.atan2(y, x);
+      aims.forEach((aim, k) => { const d = Math.abs(Math.atan2(Math.sin(a - aim), Math.cos(a - aim))) + Math.abs(sdf[n] - want) * 0.01;
+        if (d < score[k]) { score[k] = d; best[k] = [x, y]; } });
+    }
+  return best.filter(Boolean);
+}
+
+// The mold: the form (a base with the bulge standing on it) and the two frames that hold the rim.
+function moldSheets(F, pins, R) {
+  const {G, sdf} = F, N = sdf.length;
+  const zero = new Float32Array(N);
+  const formS = new Float32Array(N), formHi = new Float32Array(N);
+  const lowS = new Float32Array(N), lowHi = new Float32Array(N), upS = new Float32Array(N), upHi = new Float32Array(N);
+  const lvl = F1 - pocketDepth();
+  for (let j = 0; j < G.H; ++j)
+    for (let i = 0; i < G.W; ++i) {
+      const n = j * G.W + i, x = gx(G, i), y = gy(G, j), s = sdf[n], d = formIn(s);
+      formS[n] = s + M;
+      formHi[n] = BASE + (d >= 0 ? lvl + profile(d, R) : 0);
+      const frame = Math.min(s + M, p.rim - s);
+      let pin = Infinity;
+      for (const [px, py] of pins) pin = Math.min(pin, Math.hypot(x - px, y - py));
+      lowS[n] = frame;
+      // The pocket the piece lies in (a grid square wider, as its wall slopes in by up to one), and the pins standing up (a grid square of slope round each).
+      lowHi[n] = (s >= -POCKET - G.g ? F1 - pocketDepth() : F1) + PIN_H * Math.max(0, Math.min(1, (PIN_R + G.g - pin) / G.g));
+      upS[n] = Math.min(frame, pin - PIN_HOLE);
+      upHi[n] = F2;
+    }
+  return {form: fieldSheet(G, formS, zero, formHi), lower: fieldSheet(G, lowS, zero, lowHi), upper: fieldSheet(G, upS, zero, upHi)};
+}
+
+// The clips: a U that pushes over both rims together. Standing on its end as printed.
+function clipSheet(g) {
+  const gap = 2 * p.t + 0.2, wall = 1.4, grip = Math.max(2.5, p.rim - 1), ow = gap + 2 * wall, od = grip + wall, len = 6;
+  const G = grid(ow / 2 + 1, -od / 2 - 1, od / 2 + 1, g), N = G.W * G.H, S = new Float32Array(N), lo = new Float32Array(N), hi = new Float32Array(N);
+  const box = (x, y, cx, cy, hw, hh) => Math.min(hw - Math.abs(x - cx), hh - Math.abs(y - cy));
+  for (let j = 0; j < G.H; ++j)
+    for (let i = 0; i < G.W; ++i) {
+      const n = j * G.W + i, x = gx(G, i), y = gy(G, j);
+      S[n] = Math.min(box(x, y, 0, 0, ow / 2, od / 2), -box(x, y, 0, wall / 2 + 1, gap / 2, od / 2));
+      hi[n] = len;
+    }
+  return {sheet: fieldSheet(G, S, lo, hi), w: ow};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+function build(preview) {
+  const problems = [], t0 = performance.now();
+  if (p.shape === 'picture' && !picture) return {look: [], objects: [], problems: ['Choose a picture to take its outline.'], note: ''};
+  const X = p.W / 2 + M + 3, yLo = -p.L / 2 - M - 3, yHi = p.L / 2 + (usesHanger() ? 2 * HANG_R + 2 : 0) + M + 3;
+  const area = 2 * X * (yHi - yLo);
+  const gPiece = preview ? Math.max(0.3, Math.sqrt(area / 90000)) : Math.max(0.15, Math.sqrt(area / 450000));
+  const gMold = preview ? Math.max(0.45, Math.sqrt(area / 40000)) : Math.max(0.3, Math.sqrt(area / 160000));
+  const FP = fields(grid(X, yLo, yHi, gPiece)), FM = fields(grid(X, yLo, yHi, gMold));
+  if (!FP || !FM) return {look: [], objects: [], problems: ['Nothing to make: the picture has no solid parts at this setting.'], note: ''};
+  // How far in the form's footprint reaches, which sets how the dome rounds over.
+  let maxIn = 0;
+  for (const s of FM.sdf) maxIn = Math.max(maxIn, formIn(s));
+  if (maxIn < 2) problems.push('The rim takes up almost the whole shape: make the shape bigger or the rim narrower.');
+  const R = Math.max(1, bulgeR(maxIn)), two = p.halves === 'two';
+
+  // The pieces, flat and formed.
+  const N = FP.sdf.length, zero = new Float32Array(N), thick = new Float32Array(N).fill(p.t);
+  let stretched = 0, flat = 0;
+  for (let j = 0; j < FP.G.H; ++j)
+    for (let i = 0; i < FP.G.W; ++i) {
+      const n = j * FP.G.W + i;
+      if (FP.sdf[n] >= p.rim && i + 1 < FP.G.W && j + 1 < FP.G.H) {
+        const z = profile(formIn(FP.sdf[n]), R), gxv = (profile(formIn(FP.sdf[n + 1]), R) - z) / FP.G.g, gyv = (profile(formIn(FP.sdf[n + FP.G.W]), R) - z) / FP.G.g;
+        stretched += Math.sqrt(1 + gxv * gxv + gyv * gyv); flat += 1;
+      }
+    }
+  const stretch = flat ? stretched / flat - 1 : 0;
+  const S = pieceS(FP, true), front = fieldSheet(FP.G, S, zero, thick);
+  // The back half is the front's mirror image (so it matches when turned over), with or without the letters.
+  const Sback = two ? flipped($('both').checked ? S : pieceS(FP, false), FP.G) : null;
+  const back = two ? fieldSheet(FP.G, Sback, zero, thick) : null;
+  const pins = pinsFor(FM), mold = $('mold').checked || (preview && p.view === 'stack') ? moldSheets(FM, pins, R) : null;
+  // A shape that isn't the same both ways round needs a mirrored mold for the back half.
+  let symmetric = true;
+  if (two) {
+    // Edges drawn a pixel differently either side don't count; a real difference is more than two grid squares.
+    const b = flipped(FM.sdf, FM.G);
+    let differ = 0, count = 0;
+    for (let k = 0; k < b.length; ++k) { count += FM.sdf[k] >= 0; differ += Math.abs(FM.sdf[k] - b[k]) > 2 * FM.G.g; }
+    symmetric = differ <= 0.002 * count;
+  }
+  const backMold = two && !symmetric && mold ? moldSheets({...FM, sdf: flipped(FM.sdf, FM.G)}, pinsFor({...FM, sdf: flipped(FM.sdf, FM.G)}), R) : null;
+  const clip = two ? clipSheet(preview ? 0.25 : 0.12) : null;
+
+  const c1 = hexColour(p.c1), c2 = hexColour(p.c2), look = [], objects = [];
+  const W = 2 * X, gap = 10;
+  if (preview) {
+    if (p.view === 'formed') {
+      const warp = formedWarp(FP, R, maxIn), top = fieldSheet(FP.G, S, zero, thick, warp);
+      look.push({sheets: [top], colour: c1});
+      if (two) {
+        // The back half, formed and turned over under the front, its rim against the front's.
+        const b = fieldSheet(FP.G, flipped(Sback, FP.G), zero, thick, warp);
+        const pos = new Float32Array(b.pos);
+        for (let k = 2; k < pos.length; k += 3) pos[k] = -pos[k];
+        look.push({sheets: [{...b, pos}], colour: c1.map(v => v * 0.62)});
+      }
+    } else if (p.view === 'stack') {
+      const lift0 = BASE + p.depth + 14;
+      if (mold) {
+        look.push({sheets: [mold.form], colour: c2});
+        look.push({sheets: Lamp.moved([mold.lower], 0, 0, lift0), colour: c2});
+        look.push({sheets: Lamp.moved([front], 0, 0, lift0 + F1 + 10), colour: c1});
+        look.push({sheets: Lamp.moved([mold.upper], 0, 0, lift0 + F1 + 20), colour: c2});
+      }
+    } else {
+      let x = 0;
+      const lay = (sheets, colour, width) => { look.push({sheets: Lamp.moved(sheets, x), colour}); x += width + gap; };
+      lay([front], c1, W);
+      if (two) { lay([back], c1, W); lay(Array.from({length: p.clips}, (_, k) => Lamp.moved([clip.sheet], k * (clip.w + 3))[0]), c1, p.clips * (clip.w + 3)); }
+      if (mold) { lay([mold.form], c2, W); lay([mold.lower], c2, W); lay([mold.upper], c2, W); }
+      if (backMold) { lay([backMold.form], c2, W); lay([backMold.lower], c2, W); lay([backMold.upper], c2, W); }
+    }
+  } else {
+    objects.push({name: two ? 'Thermoform front' : 'Thermoform shape', parts: [{name: 'Shape', sheets: [front]}]});
+    if (two) {
+      objects.push({name: 'Thermoform back', parts: [{name: 'Shape', sheets: [back]}]});
+      objects.push({name: 'Thermoform clips', parts: [{name: 'Clips', sheets: Array.from({length: p.clips}, (_, k) => Lamp.moved([clip.sheet], k * (clip.w + 3))[0])}]});
+    }
+    const molds = [[mold, ''], [backMold, ' (back half)']];
+    for (const [m, tag] of molds) if (m) {
+      objects.push({name: `Thermoform form${tag}`, parts: [{name: 'Form', sheets: [m.form]}]});
+      objects.push({name: `Thermoform lower frame${tag}`, parts: [{name: 'Lower frame', sheets: [m.lower]}]});
+      objects.push({name: `Thermoform upper frame${tag}`, parts: [{name: 'Upper frame', sheets: [m.upper]}]});
+    }
+  }
+  if (p.shape === 'picture' && picture.parts > 1) problems.push(`The picture is in ${picture.parts} separate parts; only the largest is used. A picture with one solid outline works best.`);
+  if (p.strand < 0.8) problems.push('Strands thinner than 0.8 mm print as single lines and tear when stretched.');
+  if (p.cell < 2.5 * p.strand) problems.push('With cells this small there is little open mesh, so it will hardly stretch.');
+  if (stretch > 1.3) problems.push(`The mesh has to stretch about ${Math.round(stretch * 100)}%. Warm it well and press slowly, or make the bulge shallower.`);
+  const foot = [2 * (p.W / 2 + M), p.L + 2 * M];
+  if (mold && (foot[0] > printer.bed[0] || foot[1] > printer.bed[1])) problems.push(`The mold, ${foot[0].toFixed(0)} × ${foot[1].toFixed(0)} mm, is bigger than your bed.`);
+  if (BASE + F1 + p.depth > printer.height) problems.push('The form is taller than your printer.');
+  const note = `${p.W} × ${p.L} mm, ${p.t} mm thick · the mesh stretches about ${Math.round(stretch * 100)}% into a ${p.depth} mm bulge`
+    + (mold ? ` · mold ${foot[0].toFixed(0)} × ${foot[1].toFixed(0)} mm, form ${(BASE + F1 - pocketDepth() + p.depth).toFixed(0)} mm tall` : '')
+    + (two && !symmetric && mold ? ' · a second, mirrored mold for the back half' : '')
+    + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
+  return {look, objects, problems, note};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The picture's outline: its solid parts, or its dark ones when it has no transparency.
+function makePicture(img) {
+  const k = Math.min(1, 600 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h), px = d.data;
+  let clear = 0;
+  for (let k = 3; k < px.length; k += 4) clear += px[k] < 250;
+  const alpha = clear > px.length / 4 * 0.02, inv = $('inv').checked;
+  for (let k = 0; k < px.length; k += 4) {
+    let on = alpha ? px[k + 3] > 127 : (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) < p.th;
+    if (inv) on = !on;
+    px[k] = px[k + 1] = px[k + 2] = 255; px[k + 3] = on ? 255 : 0;
+  }
+  // Only the largest solid part is a shape (holes in it are filled later), cropped so it fills the size asked for.
+  const solid = Uint8Array.from({length: w * h}, (_, n) => px[4 * n + 3] ? 1 : 0), kept = largestPart(solid, w, h);
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let n = 0; n < w * h; ++n) {
+    if (!kept.mask[n]) { px[4 * n + 3] = 0; continue; }
+    const i = n % w, j = (n - i) / w;
+    x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j);
+  }
+  g.putImageData(d, 0, 0);
+  if (x1 < 0) return {canvas: c, img, alpha, parts: 0};
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return {canvas: out, img, alpha, parts: kept.count};
+}
+
+// Controls.
+const viewer = new StudioViewer($('canvas'));
+viewer.pitch = 0.75; viewer.yaw = -1.1; viewer.zoom = 1.0;
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+seg('shape', v => {
+  p.shape = v; [p.W, p.L] = SIZES[v]; sliders.W(p.W); sliders.L(p.L);
+  if (v === 'picture' && !picture) post({cmd: 'pick_image'});
+});
+seg('halves', v => p.halves = v); seg('pattern', v => p.pattern = v); seg('bulge', v => p.bulge = v);
+seg('font', v => p.font = v); seg('view', v => p.view = v);
+const ss = $('shapeSliders');
+slider(ss, 'W', 'Width, mm', 30, 200, 1);
+slider(ss, 'L', 'Height, mm', 30, 200, 1);
+slider(ss, 'round', 'Round corners, mm', 0, 8, 0.5);
+slider($('pictureSliders'), 'th', 'Dark below', 10, 245, 1);
+slider($('clipSliders'), 'clips', 'Clips', 2, 10, 1);
+const ms = $('meshSliders');
+slider(ms, 'cell', 'Cell size, mm', 2.5, 12, 0.5);
+slider(ms, 'strand', 'Strands, mm', 0.6, 2.5, 0.1);
+slider(ms, 'rim', 'Rim, mm', 3, 12, 0.5);
+slider(ms, 't', 'Thickness, mm', 0.6, 2, 0.1);
+const bs = $('bulgeSliders');
+slider(bs, 'depth', 'Depth, mm', 4, 80, 1);
+slider(bs, 'puff', 'Rounding, mm', 3, 40, 1);
+slider($('textSliders'), 'textSize', 'Size', 0.15, 0.8, 0.01);
+for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update(); };
+for (const k of ['hanger', 'both', 'mold']) $(k).onchange = () => update();
+$('text').oninput = () => update();
+$('pick').onclick = () => post({cmd: 'pick_image'});
+$('inv').onchange = () => { if (picture) picture = makePicture(picture.img); update(); };
+rows.th.querySelector('input[type=range]').addEventListener('input', () => { if (picture) picture = makePicture(picture.img); });
+rows.th.querySelector('input[type=number]').addEventListener('change', () => { if (picture) { picture = makePicture(picture.img); update(); } });
+
+let timer = 0;
+function update() {
+  const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+  for (const k of ['shape', 'halves', 'pattern', 'bulge', 'font', 'view']) on(k, p[k]);
+  const two = p.halves === 'two';
+  $('pictureRow').classList.toggle('hidden', p.shape !== 'picture');
+  rows.th.classList.toggle('hidden', !picture || picture.alpha);
+  $('clipSliders').classList.toggle('hidden', !two);
+  $('bothRow').classList.toggle('hidden', !two);
+  rows.puff.classList.toggle('hidden', p.bulge !== 'pillow');
+  const steps = [
+    '<b>Print the shape in PLA,</b> flat, with no brim. It is solid geometry, so normal settings print the mesh as it is drawn.',
+    '<b>Print the form and the frames in PETG</b> (or ABS or ASA), which stay firm when warm. Print them once and keep them.',
+    '<b>Lay the shape in the lower frame’s pocket</b> and put the upper frame on top, over the pins, so the rim is held all round.',
+    '<b>Warm the mesh</b> with a heat gun on low or a hair dryer, moving all the time, until it goes soft and floppy. Don’t hold it in one place.',
+    '<b>Push the frames straight down over the form</b>, slowly, until the lower frame sits on the base. Hold it there for half a minute while it cools, then lift it off.',
+  ];
+  if (two) steps.push('<b>Form the back the same way,</b> then put the two halves rim to rim, bulges outward, and push the clips over the rims.'
+    + ' Fill it first if it is a gift.');
+  $('steps').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  viewer.show(built.look, false, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => {
+  if (message.type === 'printer') { printer = message; update(); }
+  else if (message.type === 'image') {
+    if (message.error) { alert(message.error); return; }
+    const img = new Image();
+    img.onload = () => {
+      picture = makePicture(img);
+      const cw = picture.canvas.width, ch = picture.canvas.height;
+      if (!message.kept) { p.shape = 'picture'; [p.W, p.L] = cw >= ch ? [80, Math.round(80 * ch / cw)] : [Math.round(80 * cw / ch), 80];
+        p.W = Math.max(30, p.W); p.L = Math.max(30, p.L); sliders.W(p.W); sliders.L(p.L); }
+      update();
+    };
+    img.src = message.data;
+  }
+};
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script>var MAKER_STATE_PICTURE = true;</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
