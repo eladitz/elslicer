@@ -1,0 +1,7 @@
+{
+  "id": "key-chains",
+  "name": "Key Chains",
+  "page": "keychain_maker.html",
+  "version": "1.0.0",
+  "description": "Flat key fobs that print without supports: rounded, round, heart, star, hexagon, shield, luggage tag, teddy or the outline of your picture, with a name or word raised or engraved in bold, rounded, classic or script lettering, a raised edge and a hole for the key ring. Optionally with room for one NFC tag sealed inside: the print pauses for you to drop it in, and the shape grows to fit it. The top can be another colour, by a filament swap at a pause or in filament 2, and several print to a plate."
+}

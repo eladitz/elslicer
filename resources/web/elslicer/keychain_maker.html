@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Key Chains</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; flex-wrap: wrap; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .textrow { display: flex; gap: 8px; margin: 6px 0; }
+  .textrow input { flex: 1; min-width: 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas#canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.steps { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+  ol.steps b { color: var(--text, #e8e8ea); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Key Chains</h1>
+  <p class="sub" style="margin-bottom:8px">Flat key fobs with a name or word on them and a hole for the key ring, that print without supports. One can hold an NFC tag sealed inside: the print stops for you to drop it in.</p>
+
+  <h3>Shape</h3>
+  <div class="seg"><button data-shape="rounded">Rounded</button><button data-shape="circle">Round</button><button data-shape="heart">Heart</button><button data-shape="star">Star</button></div>
+  <div class="seg"><button data-shape="hexagon">Hexagon</button><button data-shape="shield">Shield</button><button data-shape="tag">Tag</button><button data-shape="bear">Teddy</button></div>
+  <div class="seg"><button data-shape="picture">Your picture</button></div>
+  <div id="pictureRow" class="hidden">
+    <div class="seg"><button id="pick">Choose a picture…</button></div>
+    <div id="pictureSliders"></div>
+    <label class="check"><input type="checkbox" id="inv"> Use the light parts instead of the dark</label>
+  </div>
+  <div id="shapeSliders"></div>
+  <label class="check"><input type="checkbox" id="edge" checked> A raised edge</label>
+
+  <h3>Words</h3>
+  <div class="textrow"><input type="text" id="text" value="HOME" placeholder="A name or word (or leave empty)" maxlength="16"></div>
+  <div class="seg"><button data-font="bold">Bold</button><button data-font="rounded">Rounded</button><button data-font="classic">Classic</button><button data-font="script">Script</button></div>
+  <div class="seg"><button data-style="raised">Raised</button><button data-style="engraved">Engraved</button></div>
+  <div id="textSliders"></div>
+
+  <h3>NFC tag</h3>
+  <label class="check"><input type="checkbox" id="nfc"> Room for an NFC tag inside</label>
+  <div id="nfcBox" class="hidden">
+    <div class="seg"><button data-tag="25">25 mm</button><button data-tag="30">30 mm</button><button data-tag="20">20 mm</button><button data-tag="13">13 mm</button></div>
+    <div id="nfcSliders"></div>
+    <p class="tip">Round sticker tags (NTAG213, 215 or 216) work best: measure yours. Stickers are about 0.4 mm thick, coin tags about 1 mm.</p>
+  </div>
+
+  <h3>Colour</h3>
+  <div class="seg" id="colourRow"><button data-colour="one">One colour</button><button data-colour="swap">Swap filament for the top</button><button data-colour="two">Top in filament 2</button></div>
+  <div class="colours"><span id="c1Label">Filament</span><input type="color" id="c1" value="#2b2d33"><span id="c2Label">Top</span><input type="color" id="c2" value="#f2c14e"></div>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="finished">Finished</button><button data-view="inside">Inside</button></div>
+
+  <h3>Printing</h3>
+  <ol class="steps" id="steps"></ol>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="studioview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+// Each shape's starting size.
+const SIZES = {rounded: [56, 30], circle: [38, 38], heart: [42, 38], star: [46, 44], hexagon: [40, 36], shield: [36, 42], tag: [32, 50], bear: [36, 46], picture: [44, 44]};
+const FONTS = {bold: '900 X "Arial Black", "Arial Rounded MT Bold", sans-serif', rounded: '700 X "Arial Rounded MT Bold", "Avenir Next", sans-serif',
+  classic: '700 X Georgia, "Times New Roman", serif', script: '700 X "Snell Roundhand", "Brush Script MT", cursive'};
+const DEFAULTS = {shape: 'rounded', W: 56, L: 30, round: 1, th: 128, font: 'bold', style: 'raised', textSize: 0.5, rise: 0.6, thick: 3.2,
+  tag: '25', tagD: 25, tagT: 0.5, colour: 'one', c1: '#2b2d33', c2: '#f2c14e', count: 1, view: 'finished'};
+const p = {...DEFAULTS};
+// The key ring's hole and the ring of plastic round it; the raised edge's width; room round the NFC tag; the least
+// plastic under and over it.
+const HOLE_R = 2.6, TAB_W = 2.8, EDGE = 1.4, ROOM = 0.25, SKIN = 0.6;
+let picture = null;   // {canvas} white where the picture is solid
+
+// ---------------------------------------------------------------------------------------------------------------
+// Distances. A grid of points g mm apart over [-X, X] in x (symmetric, so a column's mirror is a column) and down from
+// y1 in y; point (i, j) is at (x0 + i g, y1 - j g). Shapes are drawn on a canvas with one pixel round each point.
+function grid(X, yLo, yHi, g) {
+  X = g * Math.ceil(X / g);
+  const W = Math.round(2 * X / g) + 1, H = Math.ceil((yHi - yLo) / g) + 1;
+  return {W, H, x0: -X, y1: yHi, g};
+}
+const gx = (G, i) => G.x0 + i * G.g, gy = (G, j) => G.y1 - j * G.g;
+function canvasFor(G) {
+  const c = document.createElement('canvas'); c.width = G.W; c.height = G.H;
+  const g = c.getContext('2d');
+  g.setTransform(1 / G.g, 0, 0, -1 / G.g, -G.x0 / G.g + 0.5, G.y1 / G.g + 0.5);
+  g.fillStyle = '#fff';
+  return {c, g};
+}
+const maskOf = (c, G) => { const a = c.getContext('2d').getImageData(0, 0, G.W, G.H).data, m = new Uint8Array(G.W * G.H);
+  for (let k = 0; k < m.length; ++k) m[k] = a[4 * k + 3] > 127 ? 1 : 0; return m; };
+
+// Squared distance along a line to the nearest seed (Felzenszwalb and Huttenlocher).
+function dt1(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; ++q) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { --k; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    ++k; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; ++q) { while (z[k + 1] < q) ++k; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+}
+function edt(mask, W, H, seed) {
+  const n = Math.max(W, H), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const out = new Float64Array(W * H);
+  for (let k = 0; k < out.length; ++k) out[k] = mask[k] === seed ? 0 : 1e20;
+  for (let i = 0; i < W; ++i) { for (let j = 0; j < H; ++j) f[j] = out[j * W + i]; dt1(f, H, d, v, z); for (let j = 0; j < H; ++j) out[j * W + i] = d[j]; }
+  for (let j = 0; j < H; ++j) { const o = j * W; for (let i = 0; i < W; ++i) f[i] = out[o + i]; dt1(f, W, d, v, z); for (let i = 0; i < W; ++i) out[o + i] = d[i]; }
+  return out;
+}
+// Signed distance to the mask's outline in mm, positive inside.
+function sdfOf(mask, G) {
+  const a = edt(mask, G.W, G.H, 0), b = edt(mask, G.W, G.H, 1), s = new Float32Array(mask.length);
+  for (let k = 0; k < s.length; ++k) s[k] = mask[k] ? (Math.sqrt(a[k]) - 0.5) * G.g : -(Math.sqrt(b[k]) - 0.5) * G.g;
+  return s;
+}
+const level = (s, v) => Uint8Array.from(s, x => x >= v ? 1 : 0);
+// Corners rounded to radius r, inside and out: closed, then opened.
+function rounded(s, G, r) {
+  if (r <= 0) return s;
+  s = sdfOf(level(s, -r), G); s = sdfOf(level(s, r), G);
+  s = sdfOf(level(s, r), G); return sdfOf(level(s, -r), G);
+}
+function fillHoles(m, W, H) {
+  const seen = new Uint8Array(m.length), stack = [];
+  const push = n => { if (!m[n] && !seen[n]) { seen[n] = 1; stack.push(n); } };
+  for (let i = 0; i < W; ++i) { push(i); push((H - 1) * W + i); }
+  for (let j = 0; j < H; ++j) { push(j * W); push(j * W + W - 1); }
+  while (stack.length) { const n = stack.pop(), i = n % W;
+    if (i > 0) push(n - 1); if (i < W - 1) push(n + 1); if (n >= W) push(n - W); if (n < m.length - W) push(n + W); }
+  for (let n = 0; n < m.length; ++n) if (!m[n] && !seen[n]) m[n] = 1;
+  return m;
+}
+function flipped(a, G) {
+  const out = new a.constructor(a.length);
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) out[j * G.W + i] = a[j * G.W + G.W - 1 - i];
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The outline, w by l mm, centred on the origin, y up.
+function fitPoly(g, pts, w, l) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  g.beginPath();
+  for (const [x, y] of pts) g.lineTo((x - (x0 + x1) / 2) * w / (x1 - x0), (y - (y0 + y1) / 2) * l / (y1 - y0));
+  g.closePath(); g.fill();
+}
+function drawShape(g, w, l) {
+  const s = p.shape;
+  if (s === 'circle') { g.beginPath(); g.ellipse(0, 0, w / 2, l / 2, 0, 0, 2 * Math.PI); g.fill(); }
+  else if (s === 'rounded') { g.beginPath(); g.roundRect(-w / 2, -l / 2, w, l, Math.min(w, l) * 0.2); g.fill(); }
+  else if (s === 'hexagon') fitPoly(g, [0, 1, 2, 3, 4, 5].map(k => [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3)]), w, l);
+  else if (s === 'heart') {
+    const pts = [];
+    for (let k = 0; k < 360; ++k) { const t = 2 * Math.PI * k / 360;
+      pts.push([16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)]); }
+    fitPoly(g, pts, w, l);
+  } else if (s === 'star') {
+    const pts = [];
+    for (let k = 0; k < 10; ++k) { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.5 : 1; pts.push([r * Math.cos(a), r * Math.sin(a)]); }
+    fitPoly(g, pts, w, l);
+  } else if (s === 'bear') {
+    // Head, ears, body, arms and feet, as circles, in a box 42 wide and 62 tall.
+    const parts = [[0, 15, 13, 12], [-11, 25, 6, 6], [11, 25, 6, 6], [0, -9, 15, 16], [-14, -2, 6.5, 6.5], [14, -2, 6.5, 6.5], [-9, -24, 7.5, 7], [9, -24, 7.5, 7]];
+    g.save(); g.scale(w / 42, l / 62); g.translate(0, 0.5);
+    for (const [x, y, rx, ry] of parts) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI); g.fill(); }
+    g.restore();
+  } else if (s === 'shield') {
+    // A flat top dipping a little in the middle, straight sides, then curving in to a point.
+    const pts = [], bez = (a, c, b, t) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
+    for (let k = 0; k <= 20; ++k) { const t = k / 20; pts.push([-1 + 2 * t, 1 - 0.1 * Math.sin(Math.PI * t)]); }
+    for (let k = 1; k <= 30; ++k) { const t = k / 30; pts.push([bez(1, 1, 0, t), bez(0.25, -0.55, -1, t)]); }
+    for (let k = 29; k >= 0; --k) { const t = k / 30; pts.push([-bez(1, 1, 0, t), bez(0.25, -0.55, -1, t)]); }
+    fitPoly(g, pts, w, l);
+  } else if (s === 'tag') {
+    // A luggage tag: a rectangle with its top corners cut off.
+    const c = Math.min(w, l) * 0.28;
+    fitPoly(g, [[-w / 2, -l / 2], [w / 2, -l / 2], [w / 2, l / 2 - c], [w / 2 - c, l / 2], [-w / 2 + c, l / 2], [-w / 2, l / 2 - c]], w, l);
+  } else if (s === 'picture' && picture) {
+    const c = picture.canvas, k = Math.min(w / c.width, l / c.height);
+    g.save(); g.scale(1, -1); g.drawImage(c, -c.width * k / 2, -c.height * k / 2, c.width * k, c.height * k); g.restore();
+  }
+}
+// The key ring's hole: just above the top of the shape on its middle line, or above its top point nearest the middle.
+function holeAt(mask, G) {
+  const R = HOLE_R + TAB_W, i = Math.round(-G.x0 / G.g);
+  for (let j = 0; j < G.H; ++j) if (mask[j * G.W + i]) return [0, gy(G, j) + R - 1.2];
+  for (let j = 0; j < G.H; ++j) {
+    let best = -1;
+    for (let k = 0; k < G.W; ++k) if (mask[j * G.W + k] && (best < 0 || Math.abs(k - i) < Math.abs(best - i))) best = k;
+    if (best >= 0) return [gx(G, best), gy(G, j) + R - 1.2];
+  }
+  return [0, p.L / 2];
+}
+// The layers: the first may be thicker than the rest. z(n) is the top of layer n.
+function layers() {
+  const layer = printer.layer || 0.2, first = printer.first_layer || layer, z = n => first + (n - 1) * layer;
+  const total = Math.max(3, Math.round((p.thick - first) / layer) + 1);
+  const out = {layer, first, z, total, H: z(total), riseN: Math.max(1, Math.round(p.rise / layer))};
+  out.top = z(total + out.riseN);
+  if (nfc()) {
+    // The pocket: tall enough for the tag with a little to spare, in the middle of the thickness.
+    const pocketN = Math.max(1, Math.ceil((p.tagT + 0.1) / layer));
+    const skinN = n => Math.max(1, Math.ceil((SKIN - (n === 'under' ? first - layer : 0)) / layer));
+    let underN = Math.max(skinN('under'), Math.round((total - pocketN) / 2));
+    const overN = Math.max(skinN('over'), total - underN - pocketN);
+    if (underN + pocketN + overN > total) underN = Math.max(skinN('under'), total - pocketN - overN);
+    out.total = underN + pocketN + overN; out.H = z(out.total); out.top = z(out.total + out.riseN);
+    out.under = z(underN); out.pocketTop = z(underN + pocketN); out.over = out.H - out.pocketTop;
+    // The pause comes before the first layer over the pocket.
+    out.pauseLayer = underN + pocketN + 1; out.pauseZ = z(out.pauseLayer);
+  }
+  if (colourMode() === 'swap') { out.swapLayer = out.total + 1; out.swapZ = z(out.swapLayer); }
+  return out;
+}
+// The distances to what is drawn on canvas c, with the outline placed within a pixel from how much of each edge pixel
+// the drawing covers, so the edge is smooth rather than a staircase of whole grid squares.
+function smoothSdf(c, G) {
+  const a = c.getContext('2d').getImageData(0, 0, G.W, G.H).data, s = sdfOf(maskOf(c, G), G);
+  for (let k = 0; k < s.length; ++k) if (Math.abs(s[k]) < 0.75 * G.g && a[4 * k + 3] > 0 && a[4 * k + 3] < 255) s[k] = (a[4 * k + 3] / 255 - 0.5) * G.g;
+  return s;
+}
+function blur3(s, G) {
+  const out = new Float32Array(s.length);
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) {
+    let sum = 0, n = 0;
+    for (let dj = -1; dj <= 1; ++dj) for (let di = -1; di <= 1; ++di) {
+      const ii = i + di, jj = j + dj;
+      if (ii >= 0 && jj >= 0 && ii < G.W && jj < G.H) { sum += s[jj * G.W + ii]; ++n; }
+    }
+    out[j * G.W + i] = sum / n;
+  }
+  return out;
+}
+const nfc = () => $('nfc').checked;
+// Whether anything is on top to colour (raised letters or the edge), and so how the top is coloured.
+const colourMode = () => (p.style === 'raised' && !!words()) || $('edge').checked ? p.colour : 'one';
+const words = () => $('text').value.trim();
+
+// The shape's distances on grid G: the outline with its tab for the ring (corners rounded, the hole cut), the letters',
+// and where the NFC tag goes.
+function fields(G) {
+  let {c, g} = canvasFor(G);
+  drawShape(g, p.W, p.L);
+  let mask = fillHoles(maskOf(c, G), G.W, G.H);
+  if (!mask.some(v => v)) return null;
+  mask = largestPart(mask, G.W, G.H).mask;
+  const body = mask.slice();
+  const hole = holeAt(mask, G), R = HOLE_R + TAB_W;
+  g.beginPath(); g.arc(hole[0], hole[1], R, 0, 2 * Math.PI); g.fill();
+  g.fillRect(hole[0] - R * 0.7, hole[1] - R - 2, R * 1.4, R + 2);
+  mask = largestPart(fillHoles(maskOf(c, G), G.W, G.H), G.W, G.H).mask;
+  let sdf = rounded(sdfOf(mask, G), G, p.round);
+  if (p.round > 0) sdf = sdfOf(largestPart(level(sdf, 0), G.W, G.H).mask, G);
+  // Distances worked out from whole grid squares step along a slanting edge; averaging each with its neighbours a
+  // few times smooths the outline.
+  for (let pass = 0; pass < 3; ++pass) sdf = blur3(sdf, G);
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) {
+    const n = j * G.W + i;
+    sdf[n] = Math.min(sdf[n], Math.hypot(gx(G, i) - hole[0], gy(G, j) - hole[1]) - HOLE_R);
+  }
+  // The NFC tag: where the shape (without its tab) is deepest, so the tag has the most plastic round it.
+  const inner = sdfOf(body, G);
+  // Anywhere with room enough to spare is as good, so of those the point nearest the middle wins (in a long rounded
+  // rectangle the tag sits centred, not at one end).
+  const enough = p.tagD / 2 + ROOM + 2;
+  let best = 0, score = -Infinity, at = [0, 0];
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) {
+    const n = j * G.W + i, d = Math.min(inner[n], Math.hypot(gx(G, i) - hole[0], gy(G, j) - hole[1]) - R);
+    const sc = Math.min(d, enough) - 1e-3 * Math.hypot(gx(G, i), gy(G, j));
+    if (sc > score) { score = sc; best = d; at = [gx(G, i), gy(G, j)]; }
+  }
+  // The words: across the middle of the shape, as big as fits.
+  let text = null;
+  if (words()) {
+    ({c, g} = canvasFor(G));
+    const font = FONTS[p.font];
+    g.font = font.replace('X', '100px');
+    const m = g.measureText(words()), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const room = (p.W - 2 * (EDGE + 1.6)) * (p.shape === 'rounded' || p.shape === 'tag' ? 0.9 : 0.72);
+    const k = Math.min(p.L * p.textSize / Math.max(1, th), room / Math.max(1, tw));
+    g.font = font.replace('X', `${100 * k}px`);
+    const m2 = g.measureText(words()), dy = p.shape === 'heart' ? p.L * 0.08 : p.shape === 'bear' ? p.L * 0.12 : p.shape === 'shield' ? p.L * 0.08 : 0;
+    g.save(); g.scale(1, -1);
+    g.fillText(words(), (m2.actualBoundingBoxLeft - m2.actualBoundingBoxRight) / 2, -dy + (m2.actualBoundingBoxAscent - m2.actualBoundingBoxDescent) / 2);
+    g.restore();
+    text = smoothSdf(c, G);
+  }
+  return {G, sdf, text, hole, tagAt: at, room: best};
+}
+function largestPart(m, W, H) {
+  const label = new Int32Array(m.length);
+  let count = 0, best = 0, bestSize = 0;
+  for (let s = 0; s < m.length; ++s) {
+    if (!m[s] || label[s]) continue;
+    const stack = [s], id = ++count;
+    let size = 0;
+    label[s] = id;
+    while (stack.length) {
+      const n = stack.pop(), i = n % W;
+      ++size;
+      for (const q of [i > 0 ? n - 1 : -1, i < W - 1 ? n + 1 : -1, n - W, n + W])
+        if (q >= 0 && q < m.length && m[q] && !label[q]) { label[q] = id; stack.push(q); }
+    }
+    if (size > bestSize) { bestSize = size; best = id; }
+  }
+  return {mask: Uint8Array.from(label, v => v === best ? 1 : 0), count};
+}
+
+
+// A height field made solid where S >= 0, between lo and hi, each point moved by warp ({x, y, z}, per point) when
+// given. Its outline follows S's
+// zero line rather than the grid: each empty point beside a solid one slides onto the line and lies flat.
+function fieldSheet(G, S, lo, hi, warp) {
+  const {W, H} = G;
+  S = Float32Array.from(S); lo = Float32Array.from(lo); hi = Float32Array.from(hi);
+  const full = n => S[n] >= 0 && hi[n] > lo[n];
+  // Where an edge between two empty points has solid triangles on both sides (a mesh hole cut thin by the rim, the
+  // corner of a frame's opening, two solids touching corner to corner), the two solids would meet at a seam with no
+  // thickness. The gap there is narrower than a line can print, so one end of the edge is filled. Each grid square is
+  // split along (i, j)-(i + 1, j + 1), as Lamp.sheet and the app split it.
+  const fill = (n, x, y) => { S[n] = 1e-3; lo[n] = Math.min(lo[x], lo[y]); hi[n] = Math.max(hi[x], hi[y]); };
+  for (let changed = true, pass = 0; changed && pass < 8; ++pass) {
+    changed = false;
+    const check = (u, v, x, y) => {
+      if (full(u) || full(v) || !full(x) || !full(y)) return;
+      fill(S[u] >= S[v] ? u : v, x, y); changed = true;
+    };
+    for (let j = 0; j < H; ++j)
+      for (let i = 0; i < W; ++i) {
+        const n = j * W + i;
+        // Across the square's top: the triangle under it has (i + 1, j + 1), the one over it (i, j - 1).
+        if (i + 1 < W && j > 0 && j + 1 < H) check(n, n + 1, n + W + 1, n - W);
+        // Down its left side: (i + 1, j + 1) to the right, (i - 1, j) to the left.
+        if (j + 1 < H && i > 0 && i + 1 < W) check(n, n + W, n + W + 1, n - 1);
+        // Its diagonal: (i + 1, j) on one side, (i, j + 1) on the other.
+        if (i + 1 < W && j + 1 < H) check(n, n + W + 1, n + 1, n + W);
+      }
+  }
+  let i0 = W, i1 = -1, j0 = H, j1 = -1;
+  for (let j = 0; j < H; ++j) for (let i = 0; i < W; ++i) if (full(j * W + i)) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+  if (i1 < 0) return null;
+  i0 = Math.max(0, i0 - 1); i1 = Math.min(W - 1, i1 + 1); j0 = Math.max(0, j0 - 1); j1 = Math.min(H - 1, j1 + 1);
+  const w = i1 - i0 + 1, h = j1 - j0 + 1, X = new Float32Array(w * h), Y = new Float32Array(w * h), Z0 = new Float32Array(w * h), Z1 = new Float32Array(w * h);
+  for (let j = j0; j <= j1; ++j)
+    for (let i = i0; i <= i1; ++i) {
+      const n = j * W + i, m = (j - j0) * w + (i - i0), up = warp ? warp.z[n] : 0;
+      X[m] = gx(G, i) + (warp ? warp.x[n] : 0); Y[m] = gy(G, j) + (warp ? warp.y[n] : 0);
+      if (full(n)) { Z0[m] = lo[n] + up; Z1[m] = hi[n] + up; continue; }
+      let sx = 0, sy = 0, count = 0, z = Infinity;
+      for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const ii = i + di, jj = j + dj, q = jj * W + ii;
+        if (ii < 0 || ii >= W || jj < 0 || jj >= H || !full(q)) continue;
+        const f = S[q] > S[n] ? Math.max(0.05, Math.min(0.9, S[n] / (S[n] - S[q]))) : 0.5;
+        sx += di * f; sy += dj * f; ++count; z = Math.min(z, lo[q]);
+      }
+      if (count) { X[m] += sx / count * G.g; Y[m] -= sy / count * G.g; }
+      Z0[m] = Z1[m] = (count ? z : 0) + up;
+    }
+  return Lamp.sheet(w, h, false, (i, j, front) => { const m = j * w + i; return [X[m], Y[m], front ? Z1[m] : Z0[m]]; });
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// The models.
+function build(preview) {
+  const problems = [], t0 = performance.now();
+  if (p.shape === 'picture' && !picture) return {look: [], objects: [], problems: ['Choose a picture to take its outline.'], note: ''};
+  const L = layers(), R = HOLE_R + TAB_W;
+  const X = p.W / 2 + 3, yLo = -p.L / 2 - 3, yHi = p.L / 2 + 2 * R + 3, area = 2 * X * (yHi - yLo);
+  const step = preview ? Math.max(0.2, Math.sqrt(area / 60000)) : Math.max(0.12, Math.sqrt(area / 400000));
+  const F = fields(grid(X, yLo, yHi, step));
+  if (!F) return {look: [], objects: [], problems: ['Nothing to make: the picture has no solid parts at this setting.'], note: ''};
+  const {G, sdf, text} = F, N = sdf.length, raised = p.style === 'raised', edge = $('edge').checked;
+  const tagR = p.tagD / 2 + ROOM, useTag = nfc();
+  // How far a point is inside the tag's pocket.
+  const inTag = new Float32Array(N);
+  for (let j = 0; j < G.H; ++j) for (let i = 0; i < G.W; ++i) inTag[j * G.W + i] = tagR - Math.hypot(gx(G, i) - F.tagAt[0], gy(G, j) - F.tagAt[1]);
+  // The letters stay inside the edge.
+  const letters = new Float32Array(N).fill(-1);
+  if (text) for (let k = 0; k < N; ++k) letters[k] = Math.min(text[k], sdf[k] - (edge ? EDGE + 0.8 : 1));
+  const engrave = raised ? 0 : Math.min(0.8, useTag ? L.over - 0.4 : L.H - 0.8);
+  // The body: the full thickness, lower where letters are engraved, and only up to the pocket's floor over the tag.
+  const zero = new Float32Array(N), hi = new Float32Array(N), S = Float32Array.from(sdf);
+  for (let k = 0; k < N; ++k) hi[k] = useTag && inTag[k] >= 0 ? L.under : !raised && letters[k] >= 0 ? L.H - engrave : L.H;
+  const body = fieldSheet(G, S, zero, hi);
+  // Over the tag, its own part: from the pocket's top up, overlapping the body a little all round so they join.
+  let lid = null;
+  if (useTag) {
+    const Sl = Float32Array.from(inTag, (v, k) => Math.min(v + 0.6, sdf[k])), lo = new Float32Array(N).fill(L.pocketTop);
+    const top = Float32Array.from(letters, (v, k) => !raised && v >= 0 ? L.H - engrave : L.H);
+    lid = fieldSheet(G, Sl, lo, top);
+  }
+  // On top: the raised letters and edge.
+  let onTop = null;
+  const Stop = new Float32Array(N).fill(-1);
+  for (let k = 0; k < N; ++k) {
+    let v = raised ? letters[k] : -1;
+    if (edge) v = Math.max(v, Math.min(sdf[k], EDGE - sdf[k]));
+    Stop[k] = v;
+  }
+  const zH = new Float32Array(N).fill(L.H), zTop = new Float32Array(N).fill(L.top);
+  if (Stop.some(v => v >= 0)) onTop = fieldSheet(G, Stop, zH, zTop);
+
+  // The tag itself, for the preview.
+  const disc = useTag ? fieldSheet(G, Float32Array.from(inTag, v => v - ROOM), new Float32Array(N).fill(L.under), new Float32Array(N).fill(L.under + p.tagT)) : null;
+  // Looking inside: everything cut across the middle of the tag, the near half taken away.
+  let cut = null;
+  if (preview && useTag && p.view === 'inside') {
+    const clip = (Sx, lo, hiv) => fieldSheet(G, Float32Array.from(Sx, (v, k) => Math.min(v, gy(G, Math.floor(k / G.W)) - F.tagAt[1])), lo, hiv);
+    const lidS = Float32Array.from(inTag, (v, k) => Math.min(v + 0.6, sdf[k]));
+    cut = {body: clip(S, zero, hi), lid: clip(lidS, new Float32Array(N).fill(L.pocketTop), Float32Array.from(letters, v => !raised && v >= 0 ? L.H - engrave : L.H)),
+      onTop: onTop ? clip(Stop, zH, zTop) : null, disc: clip(Float32Array.from(inTag, v => v - ROOM), new Float32Array(N).fill(L.under), new Float32Array(N).fill(L.under + p.tagT))};
+  }
+
+  const two = colourMode() === 'two', c1 = hexColour(p.c1), c2 = hexColour(colourMode() === 'one' ? p.c1 : p.c2), look = [], objects = [];
+  const w = 2 * X + 6, perRow = Math.max(1, Math.floor((printer.bed[0] - 10) / w));
+  for (let n = 0; n < p.count; ++n) {
+    const dx = (n % perRow) * w, dy = -Math.floor(n / perRow) * (yHi - yLo + 6);
+    const mv = sheets => Lamp.moved(sheets.filter(Boolean), dx, dy);
+    if (preview) {
+      if (n >= 3) break;
+      if (cut) look.push({sheets: mv([cut.body, cut.lid]), colour: c1}, {sheets: mv([cut.onTop]), colour: c2}, {sheets: mv([cut.disc]), colour: [0.78, 0.8, 0.84]});
+      else look.push({sheets: mv([body, lid]), colour: c1}, {sheets: mv([onTop]), colour: c2});
+    } else {
+      const name = `Key chain${p.count > 1 ? ` ${n + 1}` : ''}`, base = [{name: 'Key chain', ...(two ? {extruder: 1} : {}), sheets: mv([body])}];
+      if (lid) base.push({name: 'Over the NFC tag', ...(two ? {extruder: 1} : {}), sheets: mv([lid])});
+      if (onTop) base.push({name: raised && text ? 'Letters' : 'Edge', ...(two ? {extruder: 2} : {}), sheets: mv([onTop])});
+      objects.push({name, parts: base});
+    }
+  }
+  if (p.shape === 'picture' && picture.parts > 1) problems.push(`The picture is in ${picture.parts} separate parts; only the largest is used.`);
+  if (useTag && F.room < tagR + 1.2) {
+    const more = Math.ceil(2 * (tagR + 1.2 - F.room));
+    problems.push(`A ${p.tagD} mm tag doesn’t fit inside this shape with a wall round it: make it about ${more} mm wider and taller, or choose a smaller tag.`);
+  }
+  if (useTag && p.thick + 0.05 < L.H) problems.push(`To hold a ${p.tagT} mm tag it is ${L.H.toFixed(2)} mm thick, more than the ${p.thick} mm asked for.`);
+  if ((useTag || L.swapZ) && printer.pause_gcode === false) problems.push('Your printer profile has no pause G-code, so the pause would do nothing. Add it under Printer settings → Machine G-code → Pause G-code (often M400 then M0 or M601).');
+  if (text && !raised && engrave < 0.4) problems.push('There is too little plastic over the tag to engrave the letters; make it thicker or raise the letters.');
+  const note = `${p.count} key chain${p.count > 1 ? 's' : ''}, ${p.W} × ${p.L} mm, ${L.top.toFixed(2)} mm thick`
+    + (useTag ? ` · a ${p.tagD} mm tag in a ${(2 * tagR).toFixed(1)} mm pocket, ${(L.pocketTop - L.under).toFixed(2)} mm deep at ${L.under.toFixed(2)} mm; pauses before layer ${L.pauseLayer} (${L.pauseZ.toFixed(2)} mm)` : '')
+    + (L.swapZ ? ` · pauses to swap filament before layer ${L.swapLayer} (${L.swapZ.toFixed(2)} mm)` : '')
+    + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
+  return {look, objects, problems, note, L, grow: useTag && F.room < tagR + 1.2 ? (tagR + 1.2) / Math.max(1, F.room) : 1};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The picture's outline: its solid parts, or its dark ones when it has no transparency.
+function makePicture(img) {
+  const k = Math.min(1, 600 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h), px = d.data;
+  let clear = 0;
+  for (let k = 3; k < px.length; k += 4) clear += px[k] < 250;
+  const alpha = clear > px.length / 4 * 0.02, inv = $('inv').checked;
+  for (let k = 0; k < px.length; k += 4) {
+    let on = alpha ? px[k + 3] > 127 : (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) < p.th;
+    if (inv) on = !on;
+    px[k] = px[k + 1] = px[k + 2] = 255; px[k + 3] = on ? 255 : 0;
+  }
+  // Only the largest solid part is a shape (holes in it are filled later), cropped so it fills the size asked for.
+  const solid = Uint8Array.from({length: w * h}, (_, n) => px[4 * n + 3] ? 1 : 0), kept = largestPart(solid, w, h);
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let n = 0; n < w * h; ++n) {
+    if (!kept.mask[n]) { px[4 * n + 3] = 0; continue; }
+    const i = n % w, j = (n - i) / w;
+    x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j);
+  }
+  g.putImageData(d, 0, 0);
+  if (x1 < 0) return {canvas: c, img, alpha, parts: 0};
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return {canvas: out, img, alpha, parts: kept.count};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const viewer = new StudioViewer($('canvas'));
+viewer.pitch = 0.9; viewer.yaw = -1.35; viewer.zoom = 1.0;
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+// When the NFC tag is turned on, or the shape or the tag changes, a shape too small to hold the tag grows to fit it.
+let fitTag = 0;   // tries left
+seg('shape', v => {
+  p.shape = v; [p.W, p.L] = SIZES[v]; sliders.W(p.W); sliders.L(p.L); fitTag = 3;
+  if (v === 'picture' && !picture) post({cmd: 'pick_image'});
+});
+seg('font', v => p.font = v); seg('style', v => p.style = v); seg('colour', v => p.colour = v); seg('view', v => p.view = v);
+seg('tag', v => { p.tag = v; sliders.tagD(+v); fitTag = 3; });
+const ss = $('shapeSliders');
+slider(ss, 'W', 'Width, mm', 20, 90, 1);
+slider(ss, 'L', 'Height, mm', 20, 90, 1);
+slider(ss, 'thick', 'Thickness, mm', 2, 6, 0.1);
+slider(ss, 'round', 'Round corners, mm', 0, 4, 0.5);
+slider($('pictureSliders'), 'th', 'Dark below', 10, 245, 1);
+const ts = $('textSliders');
+slider(ts, 'textSize', 'Size', 0.2, 0.8, 0.01);
+slider(ts, 'rise', 'Raised by, mm', 0.4, 2, 0.1);
+const ns = $('nfcSliders');
+slider(ns, 'tagD', 'Tag width, mm', 10, 40, 0.5);
+slider(ns, 'tagT', 'Tag thickness, mm', 0.2, 1.6, 0.05);
+slider($('countSliders'), 'count', 'Key chains', 1, 12, 1);
+for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update(); };
+$('edge').onchange = () => update();
+$('nfc').onchange = () => { fitTag = 3; update(); };
+$('text').oninput = () => update();
+$('pick').onclick = () => post({cmd: 'pick_image'});
+$('inv').onchange = () => { if (picture) picture = makePicture(picture.img); update(); };
+rows.th.querySelector('input[type=range]').addEventListener('input', () => { if (picture) picture = makePicture(picture.img); });
+rows.th.querySelector('input[type=number]').addEventListener('change', () => { if (picture) { picture = makePicture(picture.img); update(); } });
+
+let timer = 0;
+function update() {
+  const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === v); };
+  for (const k of ['shape', 'font', 'style', 'colour', 'view']) on(k, p[k]);
+  on('tag', String(p.tagD));
+  const useTag = nfc(), raised = p.style === 'raised';
+  $('pictureRow').classList.toggle('hidden', p.shape !== 'picture');
+  rows.th.classList.toggle('hidden', !picture || picture.alpha);
+  $('nfcBox').classList.toggle('hidden', !useTag);
+  rows.rise.classList.toggle('hidden', !raised && !$('edge').checked);
+  const colour = colourMode();
+  $('colourRow').classList.toggle('hidden', !((raised && !!words()) || $('edge').checked));
+  $('c2').classList.toggle('hidden', colour === 'one'); $('c2Label').classList.toggle('hidden', colour === 'one');
+  $('c1Label').textContent = colour === 'one' ? 'Filament' : 'Key chain';
+  const L = layers(), pauses = printer.pauses;
+  const steps = ['<b>Print it flat,</b> with no supports. Keep the layer height at ' + `${L.layer} mm, as the pauses are set for it.`];
+  if (useTag) {
+    steps.push('<b>Write the tag first</b> with a phone app such as NFC Tools: a link, contact card or Wi-Fi details. It can be written again through the plastic later, unless you lock it.');
+    steps.push(pauses ? `<b>The pause is added for you</b> before layer ${L.pauseLayer} (${L.pauseZ.toFixed(2)} mm); you’ll see it on the layer slider in the Preview.`
+      : `<b>Add a pause.</b> After slicing, in the Preview, drag the layer slider to layer ${L.pauseLayer} (${L.pauseZ.toFixed(2)} mm), right-click its <b>+</b> and choose <b>Add pause</b>.`);
+    steps.push('<b>At the pause,</b> drop the tag into its pocket and press it flat (a sticker can stay on its backing paper). It must sit below the top of the pocket. Resume, and the next layers seal it in.');
+  }
+  if (L.swapZ) steps.push((pauses ? `<b>A second pause</b> before layer ${L.swapLayer} (${L.swapZ.toFixed(2)} mm) is added too: ` : `<b>Add a pause</b> at layer ${L.swapLayer} (${L.swapZ.toFixed(2)} mm) the same way: `)
+    + 'unload the filament, load the second colour, push some through until it runs clean, and resume.');
+  if (colour === 'two') steps.push('<b>Two colours:</b> the letters and edge print in filament 2.');
+  steps.push(`<b>Thread a key ring</b> through the ${(2 * HOLE_R).toFixed(1)} mm hole.` + (useTag ? ' Keep keys from lying over the tag when you scan it: metal against it weakens it.' : ''));
+  $('steps').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  if (fitTag) {
+    --fitTag;
+    if (built.grow > 1 && p.W < 90 && p.L < 90) {
+      for (const k of ['W', 'L']) sliders[k](Math.min(90, Math.ceil(p[k] * built.grow + 0.5)));
+      return render();
+    }
+    fitTag = 0;
+  }
+  viewer.show(built.look, false, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+}
+window.fromApp = message => {
+  if (message.type === 'printer') { printer = message; update(); }
+  else if (message.type === 'image') {
+    if (message.error) { alert(message.error); return; }
+    const img = new Image();
+    img.onload = () => {
+      picture = makePicture(img);
+      const cw = picture.canvas.width, ch = picture.canvas.height;
+      if (!message.kept) { p.shape = 'picture'; [p.W, p.L] = cw >= ch ? [44, Math.round(44 * ch / cw)] : [Math.round(44 * cw / ch), 44];
+        p.W = Math.max(20, p.W); p.L = Math.max(20, p.L); sliders.W(p.W); sliders.L(p.L); }
+      update();
+    };
+    img.src = message.data;
+  }
+};
+function makerPictureGone() { picture = null; if (p.shape === 'picture') p.shape = 'rounded'; update(); }
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (!first) return;
+  const message = Lamp.addMessage(first.name, first.parts, built.objects.slice(1)), L = built.L, pauses = [];
+  if (nfc()) pauses.push({z: +L.pauseZ.toFixed(4), message: 'Put the NFC tag in its pocket, press it flat, then resume'});
+  if (L.swapZ) pauses.push({z: +L.swapZ.toFixed(4), message: 'Change to the second filament, then resume'});
+  if (pauses.length) message.pauses = pauses;
+  post(message);
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script>var MAKER_STATE_PICTURE = true;</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
