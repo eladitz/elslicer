@@ -5,20 +5,33 @@
 <title>Dissolvable Base</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   label.top { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  .pair input, select { width: 100%; box-sizing: border-box; }
+  input[type=number], select { width: 100%; box-sizing: border-box; }
   .field { margin-top: 12px; }
+  .choice { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .choice input[type=number] { width: 80px; }
   .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; }
 </style>
 </head>
 <body>
 <h1>Dissolvable base</h1>
 <p class="sub" id="object"></p>
-<div class="pair">
-  <div><label class="top" for="height">Up to, mm above the bed</label><input id="height" type="number" min="0.5" step="0.5"></div>
-  <div><label class="top" for="margin">Wider than it all round, mm</label><input id="margin" type="number" value="2" min="0" max="30" step="0.5"></div>
+<div class="field">
+  <label class="top" for="lift">Lift off the plate</label>
+  <select id="lift">
+    <option value="0">No, the object stands on the plate</option>
+    <option value="1">On 1 layer of it, so the object never touches the plate</option>
+    <option value="2">On 2 layers of it</option>
+    <option value="3">On 3 layers of it</option>
+  </select>
 </div>
+<div class="field">
+  <label class="top">How high</label>
+  <label class="choice" id="layersRow"><input type="radio" name="mode" value="layers" id="modeLayers"> Only those layers, nothing above them</label>
+  <label class="choice"><input type="radio" name="mode" value="each" id="modeEach"> <span id="eachText"></span></label>
+  <label class="choice"><input type="radio" name="mode" value="same" id="modeSame"> Up to <input id="height" type="number" min="0.5" step="0.5"> <span>mm above the bed<span id="forAll"></span></span></label>
+</div>
+<div class="field"><label class="top" for="margin">Wider than the object all round, mm</label><input id="margin" type="number" value="2" min="0" max="30" step="0.5"></div>
 <div class="field"><label class="top" for="filament">Filament</label><select id="filament"></select></div>
 <label class="check hidden" id="towerRow"><input type="checkbox" id="tower" checked> Turn on the prime tower, so each filament change is clean</label>
 <p class="muted" id="how"></p>
@@ -42,15 +55,28 @@ function hint() {
 }
 window.fromApp = message => {
   if (message.type === 'object') {
-    $('object').textContent = `A block of dissolvable filament under ${message.name}, cut to its exact shape, so it holds up everything below this height and washes away after printing. ${message.why}`;
-    $('height').value = message.height;
+    const objs = message.objects, last = message.last || {}, one = objs.length === 1;
+    $('object').textContent = one
+      ? `A block of dissolvable filament under ${objs[0].name}, cut to its exact shape, so it holds up everything below the height you choose and washes away after printing.`
+      : `A block of dissolvable filament under each of the ${objs.length} objects, each cut to its own shape, with the same settings for all.`;
+    const hs = objs.map(o => o.height + ' mm');
+    $('eachText').textContent = one
+      ? `To the ${objs[0].overhang ? 'top of its highest overhang' : 'widest part'} (${hs[0]})`
+      : `To each one's highest overhang, or widest part (${hs.join(', ')})`;
+    $('forAll').textContent = one ? '' : ', for all';
+    $('height').value = last.height || objs[0].height;
     $('height').max = message.top;
+    $('lift').value = String(last.lift || 0);
+    ({same: $('modeSame'), layers: $('modeLayers')}[last.mode] || $('modeEach')).checked = true;
+    liftChanged();
+    if (last.margin !== undefined) $('margin').value = last.margin;
     for (const f of message.filaments) {
       const o = document.createElement('option');
       o.value = f.index; o.textContent = `${f.index}. ${f.name}${f.soluble ? ' (soluble)' : ''}`; o.dataset.soluble = f.soluble ? '1' : '0';
       $('filament').appendChild(o);
     }
-    $('filament').value = message.pick;
+    const remembered = message.filaments.some(f => f.index === last.filament);
+    $('filament').value = remembered ? last.filament : message.pick;
     $('towerRow').classList.toggle('hidden', message.tower);
     hint();
   } else if (message.type === 'problem') {
@@ -58,13 +84,22 @@ window.fromApp = message => {
     result(message.text, 'warn');
   }
 };
+function liftChanged() {
+  const none = $('lift').value === '0';
+  $('layersRow').classList.toggle('hidden', none);
+  if (none && $('modeLayers').checked) $('modeEach').checked = true;
+}
+$('lift').onchange = liftChanged;
 $('filament').onchange = hint;
-$('cancel').onclick = () => post({cmd: 'cancel'});
+$('height').oninput = () => $('modeSame').checked = true;
+const settings = () => ({mode: $('modeLayers').checked ? 'layers' : $('modeSame').checked ? 'same' : 'each', lift: parseInt($('lift').value) || 0, height: parseFloat($('height').value) || 0,
+        margin: parseFloat($('margin').value) || 0, filament: parseInt($('filament').value) || 1,
+        tower: !$('towerRow').classList.contains('hidden') && $('tower').checked});
+$('cancel').onclick = () => post({cmd: 'cancel', ...settings()});
 $('make').onclick = () => {
   $('make').disabled = true;
   result('Cutting the base to shape…');
-  post({cmd: 'make', height: parseFloat($('height').value) || 0, margin: parseFloat($('margin').value) || 0,
-        filament: parseInt($('filament').value) || 1, tower: !$('towerRow').classList.contains('hidden') && $('tower').checked});
+  post({cmd: 'make', ...settings()});
 };
 post({cmd: 'ready'});
 </script>

@@ -3614,114 +3614,169 @@ std::pair<double, bool> suggested_base_height(const indexed_triangle_set &mesh)
     return {bb.min.z() + bb.size().z() / 3., false};
 }
 
+// The choices last used, kept between openings.
+json last_base_settings()
+{
+    try { return json::parse(wxGetApp().app_config->get("elslicer_dissolvable_base")); } catch (...) { return json::object(); }
+}
+
 class DissolvableBaseDialog : public WebPageDialog
 {
 public:
-    DissolvableBaseDialog(int object_idx, int instance_idx)
-        : WebPageDialog(_L("Dissolvable Base"), "dissolvable_base.html", wxSize(520, 470)), m_object(object_idx), m_instance(instance_idx)
+    explicit DissolvableBaseDialog(std::vector<std::pair<int, int>> pieces)
+        : WebPageDialog(_L("Dissolvable Base"), "dissolvable_base.html", wxSize(560, 620)), m_pieces(std::move(pieces))
     {}
 
 protected:
     void on_message(const std::string &cmd, const json &data) override
     {
-        Model       &model  = wxGetApp().plater()->model();
-        ModelObject *object = model.objects[m_object];
+        Model &model = wxGetApp().plater()->model();
         if (cmd == "ready") {
-            const indexed_triangle_set mesh = placed_mesh(*object, m_instance);
-            const auto [height, overhang]   = suggested_base_height(mesh);
-            const DynamicPrintConfig    &config  = wxGetApp().preset_bundle->full_config();
-            const auto                  *soluble = config.option<ConfigOptionBools>("filament_soluble");
-            const std::vector<std::string> &names = wxGetApp().preset_bundle->filament_presets;
+            json objects = json::array();
+            double top = 0.;
+            for (const auto &[object_idx, instance_idx] : m_pieces) {
+                const indexed_triangle_set mesh = placed_mesh(*model.objects[object_idx], instance_idx);
+                const auto [height, overhang]   = suggested_base_height(mesh);
+                top = std::max(top, std::ceil(bounding_box(mesh).max.z()));
+                objects.push_back({{"name", model.objects[object_idx]->name}, {"height", std::round(height * 2.) / 2.}, {"overhang", overhang}});
+            }
+            const DynamicPrintConfig       &config  = wxGetApp().preset_bundle->full_config();
+            const auto                     *soluble = config.option<ConfigOptionBools>("filament_soluble");
+            const std::vector<std::string> &names   = wxGetApp().preset_bundle->filament_presets;
             json filaments = json::array();
-            int  pick      = int(names.size());
+            int  pick      = 0;
             for (size_t i = 0; i < names.size(); ++i) {
                 const bool s = soluble != nullptr && i < soluble->values.size() && soluble->values[i];
-                if (s && pick == int(names.size()))
+                if (s && pick == 0)
                     pick = int(i) + 1;
                 filaments.push_back({{"index", i + 1}, {"name", names[i]}, {"soluble", s}});
             }
-            if (std::none_of(filaments.begin(), filaments.end(), [](const json &f) { return f["soluble"].get<bool>(); }))
+            if (pick == 0)
                 pick = int(names.size());
             const auto *tower = wxGetApp().preset_bundle->prints.get_edited_preset().config.option<ConfigOptionBool>("enable_prime_tower");
             send({{"type", "object"},
-                  {"name", object->name},
-                  {"height", std::round(height * 2.) / 2.},
-                  {"top", std::ceil(bounding_box(mesh).max.z())},
-                  {"why", overhang ? into_u8(_L("It is set to the top of the highest part that hangs out.")) :
-                                     into_u8(_L("Nothing hangs out steeply, so it is set to where the object is widest."))},
+                  {"objects", objects},
+                  {"top", top},
                   {"filaments", filaments},
                   {"pick", pick},
-                  {"tower", tower != nullptr && tower->value}});
+                  {"tower", tower != nullptr && tower->value},
+                  {"last", last_base_settings()}});
             return;
         }
+        if (cmd != "make" && cmd != "cancel")
+            return;
+
+        const std::string mode = data.value("mode", std::string("each"));
+        const bool   same     = mode == "same", only_layers = mode == "layers";
+        const int    layers   = std::clamp(data.value("lift", 0), 0, 3);
+        const double fixed    = data.value("height", 0.);
+        const double margin   = std::clamp(data.value("margin", 2.), 0., 30.);
+        const int    filament = std::max(1, data.value("filament", 1));
+        json last = last_base_settings();
+        last["mode"] = mode;
+        last["lift"] = layers;
+        last["margin"] = margin;
+        last["filament"] = filament;
+        if (same)
+            last["height"] = fixed;
+        wxGetApp().app_config->set("elslicer_dissolvable_base", last.dump());
         if (cmd == "cancel") {
             EndModal(wxID_CANCEL);
             return;
         }
-        if (cmd != "make")
+        if (only_layers && layers == 0) {
+            send({{"type", "problem"}, {"text", into_u8(_L("Choose how many layers to lift the objects on."))}});
             return;
-
-        const indexed_triangle_set mesh = placed_mesh(*object, m_instance);
-        const BoundingBoxf3        bb   = bounding_box(mesh);
-        const double height = std::clamp(data.value("height", 0.), 0., bb.max.z());
-        const double margin = std::clamp(data.value("margin", 2.), 0., 30.);
-        const int    filament = std::max(1, data.value("filament", 1));
-        if (height < 0.5) {
+        }
+        if (same && fixed < 0.5) {
             send({{"type", "problem"}, {"text", into_u8(_L("Make the base at least 0.5 mm high."))}});
             return;
         }
-        // The block, cut to shape where the object takes up its room.
-        TriangleMesh block(its_make_cube(bb.size().x() + 2 * margin, bb.size().y() + 2 * margin, height));
-        block.translate(float(bb.min.x() - margin), float(bb.min.y() - margin), 0.f);
-        std::vector<TriangleMesh> cut;
+
+        // Each object's base, cut to its shape before anything changes, so one that fails changes nothing.
+        // With layers to lift it on, the object goes up by their height, so it never touches the plate. An object
+        // lifted before is first put back down on the bed.
+        const DynamicPrintConfig &print = wxGetApp().preset_bundle->prints.get_edited_preset().config;
+        std::vector<TriangleMesh> bases;
+        std::vector<double>       raise;
         {
             wxBusyCursor busy;
-            MeshBoolean::mcut::make_boolean(block, TriangleMesh(mesh), cut, "A_NOT_B");
-        }
-        if (cut.empty() || cut.front().empty()) {
-            send({{"type", "problem"},
-                  {"text", into_u8(_L("The base could not be cut to the object's shape. The object may not be closed; try Fix Model first."))}});
-            return;
+            for (const auto &[object_idx, instance_idx] : m_pieces) {
+                const ModelObject &object = *model.objects[object_idx];
+                TriangleMesh       placed(placed_mesh(object, instance_idx));
+                const double layer = object.config.has("layer_height") ? object.config.opt_float("layer_height") : print.opt_float("layer_height");
+                const double lift  = layers == 0 ? 0. : print.opt_float("initial_layer_print_height") + (layers - 1) * layer;
+                raise.push_back(lift - placed.bounding_box().min.z());
+                placed.translate(0.f, 0.f, float(raise.back()));
+                const indexed_triangle_set &mesh = placed.its;
+                const BoundingBoxf3         bb   = bounding_box(mesh);
+                double height = only_layers ? lift : same ? std::max(fixed, lift) : suggested_base_height(mesh).first;
+                height = std::min(height, bb.max.z());
+                std::vector<TriangleMesh> cut;
+                if (height >= 0.15) {
+                    TriangleMesh block(its_make_cube(bb.size().x() + 2 * margin, bb.size().y() + 2 * margin, height));
+                    block.translate(float(bb.min.x() - margin), float(bb.min.y() - margin), 0.f);
+                    // Only the layers under it: they meet the object at its bottom and nothing is in the way.
+                    if (height <= lift + 1e-6)
+                        cut.push_back(std::move(block));
+                    else
+                        MeshBoolean::mcut::make_boolean(block, placed, cut, "A_NOT_B");
+                }
+                if (cut.empty() || cut.front().empty()) {
+                    send({{"type", "problem"},
+                          {"text", format(_L("The base for %1% could not be cut to its shape. It may not be closed; try Fix Model first."), object.name)}});
+                    return;
+                }
+                bases.push_back(std::move(cut.front()));
+            }
         }
 
         Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Add dissolvable base"));
-        for (int i = int(object->volumes.size()) - 1; i >= 0; --i)
-            if (is_dissolvable_base(object->volumes[i]))
-                object->delete_volume(size_t(i));
-        TriangleMesh base = std::move(cut.front());
-        base.transform(object->instances[m_instance]->get_matrix().inverse(), true);
-        ModelVolume *volume = object->add_volume(std::move(base), ModelVolumeType::MODEL_PART);
-        volume->name = DISSOLVABLE_BASE_NAME;
-        volume->config.set_key_value("extruder", new ConfigOptionInt(filament));
-        // First among the parts: where parts overlap, each later part takes the room from the ones before, so the
-        // object keeps all of its own.
-        std::rotate(object->volumes.begin(), object->volumes.end() - 1, object->volumes.end());
-
+        for (size_t n = 0; n < m_pieces.size(); ++n) {
+            const auto &[object_idx, instance_idx] = m_pieces[n];
+            ModelObject *object = model.objects[object_idx];
+            for (int i = int(object->volumes.size()) - 1; i >= 0; --i)
+                if (is_dissolvable_base(object->volumes[i]))
+                    object->delete_volume(size_t(i));
+            // Up (or back down) by the layers' height, as seen from the object.
+            const Vec3d up = object->instances[instance_idx]->get_matrix_no_offset().inverse() * Vec3d(0., 0., raise[n]);
+            if (std::abs(raise[n]) > 1e-6)
+                for (ModelVolume *v : object->volumes)
+                    v->set_offset(v->get_offset() + up);
+            TriangleMesh base = std::move(bases[n]);
+            base.transform(object->instances[instance_idx]->get_matrix().inverse(), true);
+            ModelVolume *volume = object->add_volume(std::move(base), ModelVolumeType::MODEL_PART);
+            volume->name = DISSOLVABLE_BASE_NAME;
+            volume->config.set_key_value("extruder", new ConfigOptionInt(filament));
+            // First among the parts: where parts overlap, each later part takes the room from the ones before, so the
+            // object keeps all of its own.
+            std::rotate(object->volumes.begin(), object->volumes.end() - 1, object->volumes.end());
+            wxGetApp().obj_list()->reorder_volumes_and_get_selection(object_idx);
+            wxGetApp().plater()->get_view3D_canvas3D()->update_instance_printable_state_for_object(size_t(object_idx));
+        }
         if (data.value("tower", false))
             if (Tab *tab = wxGetApp().get_tab(Preset::TYPE_PRINT)) {
                 DynamicPrintConfig change;
                 change.set_key_value("enable_prime_tower", new ConfigOptionBool(true));
                 tab->load_config(change);
             }
-        wxGetApp().obj_list()->reorder_volumes_and_get_selection(m_object, [volume](const ModelVolume *v) { return v == volume; });
-        wxGetApp().plater()->get_view3D_canvas3D()->update_instance_printable_state_for_object(size_t(m_object));
         EndModal(wxID_OK);
     }
 
 private:
-    int m_object, m_instance;
+    std::vector<std::pair<int, int>> m_pieces;
 };
 
 } // namespace
 
-bool can_add_dissolvable_base() { return selected_pieces().size() == 1; }
+bool can_add_dissolvable_base() { return !selected_pieces().empty(); }
 
 void show_dissolvable_base_dialog()
 {
-    const std::vector<std::pair<int, int>> pieces = selected_pieces();
-    if (pieces.size() != 1)
+    std::vector<std::pair<int, int>> pieces = selected_pieces();
+    if (pieces.empty())
         return;
-    DissolvableBaseDialog dialog(pieces.front().first, pieces.front().second);
+    DissolvableBaseDialog dialog(std::move(pieces));
     dialog.ShowModal();
 }
 
