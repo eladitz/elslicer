@@ -30,7 +30,7 @@
 <body>
 <div class="side">
   <h1>Hanukkah Dreidels</h1>
-  <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports. Four-sided ones print upside down with the stem beside them, or in one piece standing on the stem; flat tops print in one piece standing on their point.</p>
+  <p class="sub" style="margin-bottom:8px">Spinning tops with the four letters, that print without supports. Four-sided ones print upside down with the stem beside them, or in one piece standing upright on their point; flat tops print in one piece the same way.</p>
 
   <h3>Size</h3>
   <div class="seg"><button data-scale="mini">Mini</button><button data-scale="small">Small</button><button data-scale="medium">Medium</button><button data-scale="large">Large</button><button data-scale="giant">Giant</button></div>
@@ -250,8 +250,9 @@ function facePicture(letter, half) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(lc, 0, 0);
   const a = g.getImageData(0, 0, w, h).data, H = new Float32Array(w * h), d = p.depth, dz = 1 / RES;
   for (let k = 0; k < w * h; ++k) H[k] = d * a[4 * k + 3] / 255;
-  // Rows run down the face from the dreidel's top, which is the bed when printed (the body prints upside down).
-  if (p.style === 'raised') { for (let j = h - 2; j >= 0; --j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j + 1) * w + i] - dz); }
+  // Rows run down the face from the dreidel's top, which is the bed when the body prints upside down; in one piece it
+  // prints upright, the point down, so the slopes go on the other side.
+  if ((p.style === 'raised') !== (p.lie === 'one')) { for (let j = h - 2; j >= 0; --j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j + 1) * w + i] - dz); }
   else { for (let j = 1; j < h; ++j) for (let i = 0; i < w; ++i) H[j * w + i] = Math.max(H[j * w + i], H[(j - 1) * w + i] - dz); }
   return {H, w, h, half, thin, grown};
 }
@@ -264,7 +265,9 @@ function sample(f, u, z) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The body, as printed: its top on the bed (z = 0), the point up. Rows of the cross-section from the bed to the point.
-function bodyRows(step) {
+// In one piece (cf, the outline's corner factor, given) the point ends instead in a small flat foot to stand on, and
+// widens from it at no more than 45° at the corners, drawn longer when needed to reach the body.
+function bodyRows(step, cf = 0) {
   const h0 = p.S / 2, Hb = p.Hb, rows = [];
   const D = socketDepth();
   for (let k = 0; k <= 3; ++k) { const z = BEVEL * k / 3; rows.push({z, h: h0 - BEVEL + z, w: 0, body: false}); }
@@ -276,17 +279,47 @@ function bodyRows(step) {
   for (const z of zs) rows.push({z, h: h0 * (1 + p.barrel * Math.sin(Math.PI * z / Hb)), w: 0, body: z < Hb - 1e-6});
   // The point: its profile f(t) from 1 at the body to 0, rows spaced along its slope, ending in a small round tip.
   const f = {point: t => 1 - t, round: t => Math.sqrt(Math.max(0, 1 - t * t)), spire: t => Math.pow(1 - t, 1.25)}[p.tip];
-  const T = p.T * (p.tip === 'spire' ? 1.5 : 1);
+  let T = p.T * (p.tip === 'spire' ? 1.5 : 1);
   let lo = 0, hi = 1;
   for (let k = 0; k < 40; ++k) { const m = (lo + hi) / 2; if (h0 * f(m) > TIP_R) lo = m; else hi = m; }
   const tEnd = lo;
-  let last = {z: Hb, h: h0}, run = 0;
-  const N = 4000;
-  for (let k = 1; k <= N; ++k) {
-    const t = tEnd * k / N, z = Hb + T * t, h = h0 * f(t);
-    run += Math.hypot(z - last.z, h - last.h); last = {z, h};
-    if (run >= step || k === N) { rows.push({z, h, w: smooth(0.7, 1, t / tEnd), body: false}); run = 0; }
+  const eff = r => r.h * ((1 - r.w) * cf + r.w);
+  const tip = () => {
+    const out = [];
+    let last = {z: Hb, h: h0}, run = 0;
+    const N = 4000;
+    for (let k = 1; k <= N; ++k) {
+      const t = tEnd * k / N, z = Hb + T * t, h = h0 * f(t);
+      run += Math.hypot(z - last.z, h - last.h); last = {z, h};
+      if (run >= step || k === N) { out.push({z, h, w: smooth(0.7, 1, t / tEnd), body: false}); run = 0; }
+    }
+    return out;
+  };
+  let pt = tip();
+  if (cf) {
+    // Where the point is down to the foot's width.
+    const footZ = () => {
+      let a = {z: Hb, h: h0, w: 0};
+      for (const b of pt) {
+        if (eff(b) <= FOOT) { const s = (eff(a) - FOOT) / Math.max(1e-9, eff(a) - eff(b)); return a.z + s * (b.z - a.z); }
+        a = b;
+      }
+      return a.z;
+    };
+    const need = (h0 * cf - FOOT) / SLOPE;
+    let Zf = footZ();
+    if (Zf - Hb < need) { T *= need / (Zf - Hb) * 1.02; pt = tip(); Zf = footZ(); rows.stretched = true; }
+    pt = pt.filter(r => r.z < Zf - 0.05);
+    // Up from the foot, no row wider than the one below it plus 45°.
+    let ez = Zf, ee = FOOT;
+    for (let k = pt.length - 1; k >= 0; --k) {
+      const r = pt[k], e = Math.min(eff(r), ee + SLOPE * (ez - r.z));
+      r.h = e / ((1 - r.w) * cf + r.w); ez = r.z; ee = e;
+    }
+    rows.push(...pt, {z: Zf, h: FOOT, w: 1, body: false}, {z: Zf, h: 0, w: 1, body: false});
+    return rows;
   }
+  rows.push(...pt);
   const zt = Hb + T * tEnd, capN = Math.max(4, Math.ceil(TIP_R * 1.6 / step));
   for (let k = 1; k <= capN; ++k) { const a = Math.PI / 2 * k / capN; rows.push({z: zt + TIP_R * Math.sin(a), h: k === capN ? 0 : TIP_R * Math.cos(a), w: 1, body: false}); }
   return rows;
@@ -296,22 +329,20 @@ const socketR = () => (p.stemD + p.fit) / 2;
 
 // The body's sheets: the solid, and in two colours the letters on their own. Coordinates as printed.
 function bodySheets(step) {
-  const h0 = p.S / 2, rows = bodyRows(step), D = socketDepth(), rs = socketR(), one = p.lie === 'one';
+  const h0 = p.S / 2, D = socketDepth(), rs = socketR(), one = p.lie === 'one';
   const n = 4 * Math.max(16, Math.round(p.S * (1 - p.corner * 0.2) / step));
   const unit = outlinePoints(p.corner, p.chamfer, n);
-  // In one piece it stands on the end of its stem, and a roof spreads from the stem to the body's top at 45° where
-  // it spreads fastest (the corners), starting as a square small enough to sit inside the stem.
+  const cf = Math.max(...unit.map(([x, y]) => Math.hypot(x, y))), rows = bodyRows(step, one ? cf : 0);
+  // In one piece the stem and its top grow out of the body's top (built here upside down, at z below 0, like the
+  // rest of the body, and turned upright at the end).
   let off = 0;
   if (one) {
-    const cf = Math.max(...unit.map(([x, y]) => Math.hypot(x, y))), r = p.stemD / 2, L = p.stemL;
-    const h1 = h0 - BEVEL, roofH = (h1 - r / cf) * cf, pre = [{z: -roofH - L, h: r - 0.4, w: 1}];
-    const sN = Math.max(4, Math.ceil(L / step));
-    for (let k = 0; k <= sN; ++k) pre.push({z: -roofH - L + 0.4 + (L - 0.4) * k / sN, h: r, w: 1});
-    const rN = Math.max(4, Math.ceil(roofH / step));
-    for (let k = 0; k < rN; ++k) pre.push({z: -roofH + roofH * k / rN, h: r / cf + (h1 - r / cf) * k / rN, w: 0});
-    for (const q of pre) q.body = false;
+    const r = p.stemD / 2, L = p.stemL, prof = [[r, 0]], sN = Math.max(4, Math.ceil(L / step));
+    for (let k = 1; k <= sN; ++k) prof.push([r, L * k / sN]);
+    addTop(prof, r, L, Math.max(6, Math.ceil(r * 3 / step)));
+    const pre = prof.reverse().map(([h, z]) => ({z: -z, h, w: 1, body: false}));
     rows.unshift(...pre);
-    off = roofH + L;
+    off = -pre[0].z;
   }
   const letters = SETS[p.set], faces = [0, 1, 2, 3].map(q => facePicture(letters[q], h0));
   const tw = p.twist * Math.PI / 180 / p.Hb;
@@ -338,6 +369,16 @@ function bodySheets(step) {
     return [ty / l, -tx / l];
   };
   const sign = p.style === 'raised' ? 1 : -1, two = p.colour === 'two';
+  // In two colours the letters are a part of their own: strokes meeting only at a corner, or a gap one point wide
+  // between them, would join them along a line of no thickness, so fill those in.
+  if (two) for (let j = 0; j + 1 < nv; ++j) if (rows[j].body && rows[j + 1].body) for (let i = 0; i < n; ++i) {
+    const o = out, i1 = (i + 1) % n, A = o[j][i], B = o[j][i1], C = o[j + 1][i], D = o[j + 1][i1];
+    if (A > 0 && D > 0 && !B && !C) o[j][i1] = Math.min(A, D);
+    else if (B > 0 && C > 0 && !A && !D) o[j][i] = Math.min(B, C);
+    const L = o[j][(i + n - 1) % n], a = o[j][i];
+    if (!a && L > 0 && o[j][i1] > 0) o[j][i] = Math.min(L, o[j][i1]);
+    if (!o[j][i] && j > 0 && rows[j - 1].body && o[j - 1][i] > 0 && C > 0) o[j][i] = Math.min(o[j - 1][i], C);
+  }
   const surface = (j, i, withLetters) => {
     const [x, y] = base[j][i], d = withLetters ? sign * out[j][i] : 0;
     if (!d) return [x, y, rows[j].z + off];
@@ -364,7 +405,8 @@ function bodySheets(step) {
     }));
   }
   const zTop = rows[nv - 1].z + off;
-  return {parts, zTop, D, faces};
+  if (one) for (const k in parts) parts[k] = upright(parts[k], zTop);
+  return {parts, zTop, D, faces, stretched: !!rows.stretched};
 }
 
 // A flat top, as printed and as it stands: a small flat foot on the bed, a cone out at no more than 45° to the
@@ -528,7 +570,7 @@ function build(preview) {
   const problems = [], step = preview ? 0.35 : Math.max(0.2, 0.2 * Math.sqrt(p.count / 3));
   const t0 = performance.now();
   if (isFlat()) return buildFlat(preview, step);
-  const {parts, zTop, D, faces} = bodySheets(step);
+  const {parts, zTop, D, faces, stretched} = bodySheets(step);
   // Lying down, the flat is cut 0.6 of the way in, where the side above it overhangs by less than 45°.
   const cut = p.lie === 'flat' ? 0.6 * p.stemD / 2 : p.lie === 'halves' ? 0 : null, one = p.lie === 'one';
   const stem = stemSheets(step, D, cut), whole = cut === 0 ? stemSheets(step, D) : stem;
@@ -540,8 +582,9 @@ function build(preview) {
   const look = [], objects = [];
   if (preview) {
     if (p.view === 'assembled') {
-      look.push({sheets: upright(parts.body, zTop), colour: c1});
-      if (parts.letters.length) look.push({sheets: upright(parts.letters, zTop), colour: c2});
+      const stand = s => one ? s : upright(s, zTop);
+      look.push({sheets: stand(parts.body), colour: c1});
+      if (parts.letters.length) look.push({sheets: stand(parts.letters), colour: c2});
       const lift = zTop - D;
       if (!one) look.push({sheets: Lamp.moved([whole.shaft], 0, 0, lift), colour: c1}, {sheets: Lamp.moved([whole.top], 0, 0, lift), colour: c2});
     } else {
@@ -576,7 +619,7 @@ function build(preview) {
     problems.push(`The thin point of the ${p.top} doesn’t reach the flat side, so it hangs a little above the bed; two halves print it cleanly.`);
   const total = one ? zTop : zTop + stem.height - D;
   const note = `${p.count} dreidel${p.count > 1 ? 's' : ''} · body ${p.S} × ${p.S} mm, ${total.toFixed(0)} mm tall with its stem · `
-    + (one ? `one piece, standing on the ${p.stemD} mm end of its stem` : `stem ${p.stemD} mm in a ${(2 * socketR()).toFixed(2)} mm hole ${D.toFixed(0)} mm deep`)
+    + (one ? `one piece, standing on a ${2 * FOOT} mm foot at its point` + (stretched ? ', the point drawn longer to print without supports' : '') : `stem ${p.stemD} mm in a ${(2 * socketR()).toFixed(2)} mm hole ${D.toFixed(0)} mm deep`)
     + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
   return {look, objects, problems, note};
 }
@@ -664,10 +707,9 @@ function update() {
   for (const id of ['tipSeg', 'frameSeg', 'lieSeg', 'decoHead']) $(id).classList.toggle('hidden', flat);
   for (const k of ['Hb', 'T', 'corner', 'twist']) rows[k].classList.toggle('hidden', flat);
   for (const el of [$('ridgesRow'), $('fitTip'), rows.fit]) el.classList.toggle('hidden', one);
-  $('topSeg').classList.toggle('hidden', !flat && one);
   $('steps').innerHTML = [
     flat ? '<b>Print it as it stands, with no supports:</b> on its small flat foot, the stem up. Use a brim, since the foot is small.'
-    : one ? '<b>Print it in one piece with no supports,</b> standing on the end of its stem, the roof under the body sloping out to it. Use a brim, since it stands on a small end.'
+    : one ? '<b>Print it in one piece with no supports,</b> standing the right way up on a small flat foot at the end of its point, the stem on top. Use a brim, since the foot is small.'
     : '<b>Print with no supports.</b> The body lies on its top with the point up, and '
       + {upright: 'the stem stands beside it. A brim helps the stem stay put.',
          flat: 'the stem lies beside it on its flat side, which grips the bed well.',
