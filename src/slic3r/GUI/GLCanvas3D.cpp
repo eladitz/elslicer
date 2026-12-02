@@ -67,6 +67,8 @@
 #include "slic3r/GUI/Selection.hpp"
 #include "GLCanvas3D.hpp"
 #include "ElslicerDialogs.hpp"
+#include "ElslicerMakers.hpp"
+#include <boost/filesystem/operations.hpp>
 #include "libslic3r/GradientDirection.hpp"
 #include "SequentialPrintClearance.hpp"
 #ifdef SLIC3R_CAD
@@ -1988,6 +1990,7 @@ GLCanvas3D::GLCanvas3D(wxGLCanvas* canvas, Bed3D &bed)
 #endif
     , m_in_render(false)
     , m_main_toolbar(GLToolbar::Normal, "Main")
+    , m_makers_toolbar(GLToolbar::Normal, "Makers")
     , m_separator_toolbar(GLToolbar::Normal, "Separator")
     , m_assemble_view_toolbar(GLToolbar::Normal, "Assembly_View")
     , m_return_toolbar()
@@ -2179,6 +2182,7 @@ void GLCanvas3D::on_change_color_mode(bool is_dark, bool reinit) {
             // set dirty to re-generate icon texture
             m_separator_toolbar.set_icon_dirty();
             m_main_toolbar.set_icon_dirty();
+            m_makers_generation = -1; // rebuilt with the icons of the new theme
             collapse_toolbar().set_icon_dirty();
             m_assemble_view_toolbar.set_icon_dirty();
             m_gizmos.set_icon_dirty();
@@ -3070,6 +3074,9 @@ void GLCanvas3D::_render_frame(bool scene_dirty, bool only_init)
 
 	    if (tooltip.empty())
 	        tooltip = m_main_toolbar.get_tooltip();
+
+	    if (tooltip.empty() && _makers_toolbar_shown())
+	        tooltip = m_makers_toolbar.get_tooltip();
 
         //BBS: GUI refactor: GLToolbar
         if (tooltip.empty())
@@ -4401,6 +4408,8 @@ void GLCanvas3D::on_idle(wxIdleEvent& evt)
 
     // Toolbar states, notifications and ImGui's own layout settling only touch the overlay.
     m_overlay_dirty |= m_main_toolbar.update_items_state();
+    if (_makers_toolbar_shown())
+        m_overlay_dirty |= m_makers_toolbar.update_items_state();
     //BBS: GUI refactor: GLToolbar
     m_overlay_dirty |= m_assemble_view_toolbar.update_items_state();
     // BBS
@@ -5279,6 +5288,13 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
         return;
     }
 
+    if (!mouse_in_layer_editing && _makers_toolbar_shown() && m_makers_toolbar.on_mouse(evt, *this)) {
+        if (evt.LeftUp() || evt.MiddleUp() || evt.RightUp())
+            mouse_up_cleanup();
+        m_mouse.set_start_position_3D_as_invalid();
+        return;
+    }
+
     //BBS: GUI refactor: GLToolbar
     if (!mouse_in_layer_editing && m_assemble_view_toolbar.on_mouse(evt, *this)) {
         if (evt.LeftUp() || evt.MiddleUp() || evt.RightUp())
@@ -5332,6 +5348,8 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
             evt2.SetEventType(wxEVT_MOTION);
             evt2.SetLeftDown(false);
             m_main_toolbar.on_mouse(evt2, *this);
+            if (_makers_toolbar_shown())
+                m_makers_toolbar.on_mouse(evt2, *this);
         }
 
         // ORCA keep tracking mouse position while drag active and cursor not in window bounds
@@ -10519,6 +10537,7 @@ void GLCanvas3D::_check_and_update_toolbar_icon_scale()
     // Set current size for all top toolbars. It will be used for next calculations
     //BBS: GUI refactor: GLToolbar
     m_main_toolbar.set_icons_size(size);
+    m_makers_toolbar.set_icons_size(size);
     m_assemble_view_toolbar.set_icons_size(size);
     m_separator_toolbar.set_icons_size(size);
     collapse_toolbar.set_icons_size(size / 2.0);
@@ -10632,6 +10651,7 @@ void GLCanvas3D::_render_overlay_toolbars()
     _render_separator_toolbar_right();
     _render_separator_toolbar_left();
     _render_main_toolbar();
+    _render_makers_toolbar();
     _render_collapse_toolbar();
     _render_assemble_view_toolbar();
     //BBS: GUI refactor: GLToolbar
@@ -10647,7 +10667,7 @@ size_t GLCanvas3D::_overlay_signature(const ImDrawData* draw_data) const
     // The recorded ImGui geometry plus the state of the toolbars and the gizmo bar, which draw
     // outside ImGui.
     size_t hash = ImGuiWrapper::draw_data_signature(draw_data);
-    for (size_t state_hash : { m_main_toolbar.get_state_hash(), m_separator_toolbar.get_state_hash(),
+    for (size_t state_hash : { m_main_toolbar.get_state_hash(), m_makers_toolbar.get_state_hash(), m_separator_toolbar.get_state_hash(),
                                m_assemble_view_toolbar.get_state_hash(),
                                collapse_toolbar().get_state_hash(),
                                m_gizmos.get_overlay_state_hash() })
@@ -10846,6 +10866,70 @@ void GLCanvas3D::_render_main_toolbar()
     m_main_toolbar.render(*this);
     if (m_toolbar_highlighter.m_render_arrow)
         m_main_toolbar.render_arrow(*this, m_toolbar_highlighter.m_toolbar_item);
+}
+
+// Elslicer: shown under the main toolbar in Prepare, and hidden while a tool (gizmo) is open, whose own panel
+// sits there.
+bool GLCanvas3D::_makers_toolbar_shown() const
+{
+    return m_canvas_type == ECanvasType::CanvasView3D && m_main_toolbar.is_enabled() &&
+           m_gizmos.get_current_type() == GLGizmosManager::Undefined && m_makers_toolbar.get_items_count() > 0;
+}
+
+// One button per installed maker, with the maker's own icon (maker_<id>.svg) or the generic one.
+void GLCanvas3D::_init_makers_toolbar()
+{
+    const std::vector<Makers::Maker> makers = Makers::installed();
+    m_makers_generation = Makers::generation(); // after installed(), which may install the bundled ones
+
+    BackgroundTexture::Metadata background_data;
+    background_data.filename = m_is_dark ? "toolbar_background_dark.png" : "toolbar_background.png";
+    background_data.left = background_data.top = background_data.right = background_data.bottom = 16;
+    m_makers_toolbar.init(background_data);
+    m_makers_toolbar.set_layout_type(GLToolbar::Layout::Horizontal);
+    m_makers_toolbar.set_horizontal_orientation(GLToolbar::Layout::HO_Right);
+    m_makers_toolbar.set_vertical_orientation(GLToolbar::Layout::VO_Top);
+    m_makers_toolbar.set_border(4.0f);
+    m_makers_toolbar.set_separator_size(4);
+    m_makers_toolbar.set_gap_size(4);
+    m_makers_toolbar.del_all_item();
+
+    const std::string images = resources_dir() + "/images/";
+    const std::string dark   = m_is_dark ? "_dark" : "";
+    unsigned int      sprite = 0;
+    for (const Makers::Maker &maker : makers) {
+        std::string icon = "maker_" + maker.id + dark + ".svg";
+        if (!boost::filesystem::exists(images + icon))
+            icon = "maker_generic" + dark + ".svg";
+        GLToolbarItem::Data item;
+        item.name          = "maker_" + maker.id;
+        item.icon_filename = icon;
+        item.tooltip       = maker.description.empty() ? maker.name : maker.name + "\n" + maker.description;
+        item.sprite_id     = sprite++;
+        const std::string id = maker.id;
+        // Not on the stack of the mouse handler: the maker opens a window.
+        item.left.action_callback = [id]() { wxGetApp().CallAfter([id] { show_maker(id); }); };
+        item.enabling_callback    = []() { return true; };
+        m_makers_toolbar.add_item(item);
+    }
+    m_makers_toolbar.set_enabled(true);
+    m_makers_toolbar.set_icon_dirty();
+}
+
+void GLCanvas3D::_render_makers_toolbar()
+{
+    if (m_canvas_type != ECanvasType::CanvasView3D || !m_main_toolbar.is_enabled())
+        return;
+    if (m_makers_generation != Makers::generation())
+        _init_makers_toolbar();
+    if (!_makers_toolbar_shown())
+        return;
+
+    const Size  cnv_size = get_canvas_size();
+    const float top      = 0.5f * (float)cnv_size.get_height() - m_main_toolbar.get_height();
+    const float left     = -0.5f * cnv_size.get_width() + get_main_toolbar_offset();
+    m_makers_toolbar.set_position(top, left);
+    m_makers_toolbar.render(*this);
 }
 
 // The scrollbar of the plate toolbars of Preview and Prepare, in units of the toolbar scale.

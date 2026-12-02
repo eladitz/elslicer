@@ -662,6 +662,9 @@ private:
     GLGizmosManager m_gizmos;
     //BBS: GUI refactor: GLToolbar
     mutable GLToolbar m_main_toolbar;
+    // Elslicer: a row under the main toolbar with a button for each installed maker.
+    mutable GLToolbar m_makers_toolbar;
+    int               m_makers_generation = -1;
     mutable GLToolbar m_separator_toolbar;
     mutable IMToolbar m_sel_plate_toolbar;
     // Thumbnails of the plate switcher (Focus mode), refreshed when the plater's version changes.
@@ -1482,6 +1485,8 @@ private:
     void _switch_toolbars_icon_filename();
     bool _init_toolbars();
     bool _init_main_toolbar();
+    void _init_makers_toolbar();
+    bool _makers_toolbar_shown() const;
     bool _init_select_plate_toolbar();
     bool _update_imgui_select_plate_toolbar();
     bool _init_assemble_view_toolbar();
@@ -1588,6 +1593,7 @@ private:
     void _render_current_gizmo() const;
     void _render_gizmos_overlay();
     void _render_main_toolbar();
+    void _render_makers_toolbar();
     void _render_imgui_select_plate_toolbar();
     // Prepare: picks the plate to show while the inactive ones are hidden.
     void _render_plate_switcher();

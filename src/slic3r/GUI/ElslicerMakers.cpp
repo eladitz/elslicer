@@ -115,6 +115,9 @@ static void     set_removed(const std::string &id, bool on)
     write_file(removed_path(), list.dump());
 }
 
+static int s_generation = 0; // main thread only
+int generation() { return s_generation; }
+
 // Moves a finished folder into place as the maker's, so a failed install never leaves a broken one behind.
 static std::string swap_in(const fs::path &fresh, const std::string &id)
 {
@@ -132,6 +135,7 @@ static std::string swap_in(const fs::path &fresh, const std::string &id)
     }
     fs::remove_all(old, ec);
     set_removed(id, false);
+    ++s_generation;
     return {};
 }
 
@@ -241,6 +245,7 @@ void remove(const std::string &id)
         return;
     fs::remove_all(folder() / id, ec);
     set_removed(id, true);
+    ++s_generation;
 }
 
 // The makers shipped with the app: installed the first time, and again whenever the app brings a newer one, unless
