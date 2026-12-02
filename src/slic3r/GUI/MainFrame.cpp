@@ -3909,6 +3909,8 @@ void MainFrame::init_menubar_as_editor()
         [this]() { return m_plater->can_fit_selected_to_head(); }, this);
     append_menu_item(elslicer_menu, wxID_ANY, _L("Nesting Doll Copy") + dots, _L("Add smaller copies of the selected hollow object that fit inside it"),
         [](wxCommandEvent&) { show_nesting_doll_dialog(); }, "", nullptr, []() { return can_make_nesting_doll(); }, this);
+    append_menu_item(elslicer_menu, wxID_ANY, _L("Dissolvable Base") + dots, _L("Fill under the selected object with soluble filament, cut to its shape"),
+        [](wxCommandEvent&) { show_dissolvable_base_dialog(); }, "", nullptr, []() { return can_add_dissolvable_base(); }, this);
     // Make: the pages that design a model from a few choices and add it to the plate.
     auto make_menu = new wxMenu();
     append_make_menu(make_menu, make_menu);

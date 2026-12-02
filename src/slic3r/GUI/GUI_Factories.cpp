@@ -1785,6 +1785,8 @@ void MenuFactory::create_extra_object_menu()
         [](wxCommandEvent&) { show_nesting_doll_dialog(); }, "", nullptr, []() { return can_make_nesting_doll(); }, m_parent);
     append_menu_item(&m_object_menu, wxID_ANY, _L("Origami Copy") + dots, _L("Fold this up from flat sheets, cut down to a few flat faces"),
         [](wxCommandEvent&) { show_origami_dialog(true); }, "", nullptr, []() { return can_make_nesting_doll(); }, m_parent);
+    append_menu_item(&m_object_menu, wxID_ANY, _L("Dissolvable Base") + dots, _L("Fill under this with soluble filament, cut to its shape, to wash away after printing"),
+        [](wxCommandEvent&) { show_dissolvable_base_dialog(); }, "", nullptr, []() { return can_add_dissolvable_base(); }, m_parent);
 
     m_object_transform_menu = append_menu_item_transform(&m_object_menu, false /*multi_selection*/, true /*mirror*/, true /*is_scalable*/);
     // Object Align/Distribute

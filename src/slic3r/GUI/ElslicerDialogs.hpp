@@ -74,6 +74,10 @@ void refresh_make_menus();
 // Adds smaller copies of the selected hollow object that each fit inside the one before, like nesting dolls.
 void show_nesting_doll_dialog();
 bool can_make_nesting_doll();
+// Adds a block of soluble filament (PVA) under the selected object, cut to its exact shape, to hold it up with no gap
+// and wash away after printing.
+void show_dissolvable_base_dialog();
+bool can_add_dissolvable_base();
 // Makes an animal mask or head, or the selected object, as flat sheets with fold lines to fold up by hand.
 // from_selection opens it on the selected object.
 void show_origami_dialog(bool from_selection = false);
