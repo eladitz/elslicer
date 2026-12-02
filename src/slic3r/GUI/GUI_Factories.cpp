@@ -2260,6 +2260,8 @@ wxMenu* MenuFactory::multi_selection_menu()
         append_menu_item_align_distribute(menu);
         append_menu_item(menu, wxID_ANY, _L("Nesting Doll Copy") + dots, _L("Add smaller copies of these pieces, all scaled the same so they still fit together"),
             [](wxCommandEvent&) { show_nesting_doll_dialog(); }, "", nullptr, []() { return can_make_nesting_doll(); }, m_parent);
+        append_menu_item(menu, wxID_ANY, _L("Dissolvable Base") + dots, _L("Fill under each of these with soluble filament, each cut to its own shape"),
+            [](wxCommandEvent&) { show_dissolvable_base_dialog(); }, "", nullptr, []() { return can_add_dissolvable_base(); }, m_parent);
         //ORCA switch to sub menus if new items added
         //append_menu_item_modify(menu, true /*multi_selection*/, false /*splittable*/, true /*is_mesh*/, false /*mesh_boolean*/);
         append_menu_item_fix_through_cgal(menu);
