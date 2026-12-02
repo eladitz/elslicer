@@ -46,8 +46,8 @@
   <h3>Shape</h3>
   <div class="seg"><button data-shape="classic">Classic</button><button data-shape="rounded">Rounded</button><button data-shape="twisted">Twisted</button><button data-shape="faceted">Faceted</button></div>
   <div class="seg"><button data-shape="disc">Disc</button><button data-shape="cushion">Cushion</button><button data-shape="star8">Eight-point star</button></div>
-  <div class="seg"><button data-shape="flower">Flower</button><button data-shape="hexagram">Star of David</button></div>
-  <p class="tip" id="flatTip">Disc, Cushion, Eight-point star, Flower and Star of David are flat tops: the letters on top round the stem, all one piece, printed standing on its point.</p>
+  <div class="seg"><button data-shape="flower">Flower</button><button data-shape="hexagram">Star of David</button><button data-shape="spinner">Spinning top</button></div>
+  <p class="tip" id="flatTip">Disc, Cushion, Eight-point star, Flower, Star of David and Spinning top are flat tops: the letters on top round the stem, all one piece, printed standing on its point.</p>
   <div class="seg" id="tipSeg"><button data-tip="point">Straight point</button><button data-tip="round">Round</button><button data-tip="spire">Long point</button></div>
   <div id="shapeSliders"></div>
 
@@ -116,6 +116,8 @@ const OUTLINES = {
   star8: a => Math.max(sq(a, 14), sq(a + Math.PI / 4, 14)),
   flower: a => 0.78 + 0.22 * Math.sqrt(Math.abs(Math.cos(4 * a))),
   hexagram: a => Math.max(tri(a, Math.PI / 2), tri(a, -Math.PI / 2)),
+  // A thin round rim on a point that curves out to it, the stem flaring up out of the middle of the top.
+  spinner: () => 1,
 };
 for (const k of Object.keys(OUTLINES)) SHAPES[k] = {corner: 0.14, chamfer: false, twist: 0, barrel: 0, tip: 'point'};
 const isFlat = () => !!OUTLINES[p.shape];
@@ -448,22 +450,35 @@ function sampleTop(f, x, y) {
   return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
 }
 function flatSheets(step) {
-  const R = p.S / 2, shape = OUTLINES[p.shape], rs = p.stemD / 2, rb = rs + 2;
+  const R = p.S / 2, shape = OUTLINES[p.shape], rs = p.stemD / 2, spin = p.shape === 'spinner';
+  // The spinning top's stem flares out to rf where it meets the top; the letters go round outside that.
+  const rf = spin ? rs + Math.max(3, 0.13 * p.S) : rs, rb = spin ? rf : rs + 2;
   const n = Math.max(64, 4 * Math.round(2 * Math.PI * R / step / 4));
   const raw = Array.from({length: n}, (_, i) => shape(2 * Math.PI * i / n)), top = Math.max(...raw), u0 = raw.map(v => v / top);
   const u = a => shape(a) / top;
   const pic = topPicture(R, rb, u);
-  const z1 = (R - FOOT) / SLOPE, z2 = z1 + Math.max(3, 0.16 * p.S), ch = 0.6;
+  // Under a spinning top the point curves out, steepening to SLOPE at the rim (r - FOOT grows as z^CURVE), so it
+  // still prints without supports; the rim is a thin band.
+  const CURVE = 1.4, z1 = (spin ? CURVE : 1) * (R - FOOT) / SLOPE, z2 = z1 + (spin ? Math.max(1.8, 0.06 * p.S) : Math.max(3, 0.16 * p.S)), ch = 0.6;
   // The profile, row by row: k 'cone' (radius along the outline), 'top' (t from the edge in to the stem) or 'stem'.
   const rows = [{k: 'cone', s: 0, z: 0}];
   const cN = Math.max(4, Math.ceil(z1 * 1.35 / step));
-  for (let q = 0; q <= cN; ++q) { const z = z1 * q / cN; rows.push({k: 'cone', s: (FOOT + SLOPE * z) / R, z}); }
+  for (let q = 0; q <= cN; ++q) {
+    const z = z1 * q / cN;
+    rows.push({k: 'cone', s: spin ? (FOOT + (R - FOOT) * Math.pow(q / cN, CURVE)) / R : (FOOT + SLOPE * z) / R, z});
+  }
   const wN = Math.max(3, Math.ceil((z2 - ch - z1) / step));
   for (let q = 1; q <= wN; ++q) rows.push({k: 'cone', s: 1, z: z1 + (z2 - ch - z1) * q / wN});
   const tN = Math.max(8, Math.ceil((R - ch - rb) / step));
   for (let q = 0; q <= tN; ++q) rows.push({k: 'top', t: 1 - q / tN, z: z2});
-  const prof = [[rs, z2 + 2]], zs = z2 + p.stemL * 0.8, sN = Math.max(4, Math.ceil((zs - z2 - 2) / step));
-  for (let q = 1; q <= sN; ++q) prof.push([rs, z2 + 2 + (zs - z2 - 2) * q / sN]);
+  // The stem: a short 45° step up from the top, or on the spinning top a curve in from rf to the stem's width.
+  const flare = spin ? Math.max(4, 0.28 * p.S) : 2, prof = [];
+  if (spin) {
+    const fN = Math.max(10, Math.ceil(flare * 1.5 / step));
+    for (let q = 1; q <= fN; ++q) { const t = q / fN; prof.push([rs + (rf - rs) * Math.pow(1 - t, 2.2), z2 + flare * (1 - Math.pow(1 - t, 1.6))]); }
+  } else prof.push([rs, z2 + 2]);
+  const zs = z2 + flare + p.stemL * (spin ? 0.7 : 0.8), sN = Math.max(4, Math.ceil((zs - z2 - flare) / step));
+  for (let q = 1; q <= sN; ++q) prof.push([rs, z2 + flare + (zs - z2 - flare) * q / sN]);
   addTop(prof, rs, zs, Math.max(6, Math.ceil(rs * 3 / step)));
   for (const [r, z] of prof) rows.push({k: 'stem', r, z});
   const sign = p.style === 'raised' ? 1 : -1, two = p.colour === 'two';
