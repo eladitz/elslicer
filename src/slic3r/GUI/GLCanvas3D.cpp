@@ -10928,8 +10928,9 @@ void GLCanvas3D::_init_makers_toolbar()
     const std::string images = resources_dir() + "/images/";
     const std::string dark   = m_is_dark ? "_dark" : "";
     const size_t      total  = makers.size();
-    const bool   scrolls = m_makers_slots > 0 && total > (size_t)m_makers_slots;
-    const size_t shown   = scrolls ? (size_t)std::max(1, m_makers_slots - 2) : total;
+    const int    room    = m_makers_slots - 1; // the last slot is Get More Makers
+    const bool   scrolls = m_makers_slots > 0 && total > (size_t)room;
+    const size_t shown   = scrolls ? (size_t)std::max(1, room - 2) : total;
     m_makers_first       = scrolls ? std::min(m_makers_first, total - shown) : 0;
 
     unsigned int sprite = 0;
@@ -10960,7 +10961,7 @@ void GLCanvas3D::_init_makers_toolbar()
         GLToolbarItem::Data item;
         item.name          = "maker_" + maker.id;
         item.icon_filename = icon;
-        item.tooltip       = maker.description.empty() ? maker.name : maker.name + "\n" + maker.description;
+        item.tooltip       = maker.name;
         item.sprite_id     = sprite++;
         const std::string id = maker.id;
         // Not on the stack of the mouse handler: the maker opens a window.
@@ -10970,6 +10971,19 @@ void GLCanvas3D::_init_makers_toolbar()
     }
     if (scrolls)
         add_arrow("arrow-right", 1);
+
+    // Get More Makers, drawn in orange when the catalogue has newer versions of installed makers.
+    const int updates = Makers::updates_available();
+    GLToolbarItem::Data more;
+    more.name          = "getmore";
+    more.icon_filename = std::string(updates > 0 ? "maker_get-more-update" : "maker_get-more") + dark + ".svg";
+    more.tooltip       = into_u8(updates > 0 ? format_wxstr(_L_PLURAL("Get More Makers (%1% update)", "Get More Makers (%1% updates)", updates), updates)
+                                             : _L("Get More Makers"));
+    more.sprite_id     = sprite++;
+    more.left.action_callback = []() { wxGetApp().CallAfter([] { show_get_makers(); }); };
+    more.enabling_callback    = []() { return true; };
+    m_makers_toolbar.add_item(more);
+
     m_makers_toolbar.set_enabled(true);
     m_makers_toolbar.set_icon_dirty();
 }

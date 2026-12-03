@@ -39,6 +39,8 @@ ICONS = {
  'arrow-left': s('M24 10L14 20l10 10', A, 2.4),
  'arrow-right': s('M16 10l10 10-10 10', A, 2.4),
  'row-toggle': s('M5 6h30v10H5z') + s('M9 11h4M17 11h4M25 11h4', G, 1.2) + s('M12 23l8 8 8-8', A, 2),
+ 'get-more': s('M20 5v18M13 16l7 7 7-7', A, 2) + s('M7 25v8h26v-8'),
+ 'get-more-update': s('M20 5v18M13 16l7 7 7-7', '#F5A623', 2.4) + s('M7 25v8h26v-8', '#F5A623', 2) + circ(32, 8, 3.5, '#F5A623', True),
  'generic': s('M8 8h10v10H8zM22 8h10v10H22zM8 22h10v10H8z') + s('M27 22v10M22 27h10', A),
 }
 for name, body in ICONS.items():

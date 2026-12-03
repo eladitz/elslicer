@@ -39,7 +39,7 @@ std::string install_bytes(const std::string &bytes, const std::string &source, c
 // A page on its own becomes a maker of that one file, named after it.
 std::string install_page(const std::string &path);
 void        remove(const std::string &id);
-// Goes up each time a maker is installed or removed, so a list of them knows to rebuild.
+// Goes up each time a maker is installed or removed or the catalogue is fetched, so a list of them knows to rebuild.
 int         generation();
 
 // -1, 0 or 1 as a is older than, the same as or newer than b ("1.2.10" is newer than "1.2.9").

@@ -339,6 +339,7 @@ void fetch_catalog(std::function<void(const json &, const std::string &)> done)
                 boost::system::error_code ec;
                 fs::create_directories(folder(), ec);
                 write_file(catalog_path(), catalog.dump());
+                ++s_generation; // the makers row recounts the updates
                 done(catalog, {});
             });
         })
