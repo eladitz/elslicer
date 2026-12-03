@@ -34,6 +34,7 @@ ICONS = {
  'lightbox': s('M6 8h28v26H6z') + s('M6 30h28') + s('M14 14l6 10 6-10', A) + s('M20 3v2M9 4l1.5 2M31 4l-1.5 2', A),
  'lampshade': s('M20 3v5') + s('M13 8h14l6 18H7z') + s('M17 26v6h6v-6M14 34h12') + s('M11 15h18M9 21h22', A, 1.2),
  'lithophane': s('M6 6h22v28H6z') + s('M28 12l6-2v20l-6-2', G, 1.2) + s('M9 28l6-8 4 5 3-3 4 6', A) + circ(20, 13, 2.5, A),
+ 'menorah': s('M20 6v6M8 12v8a12 10 0 0 0 24 0v-8M14 12v8a6 5 0 0 0 12 0v-8') + s('M20 12v20M13 36h14M16 32h8') + ''.join(circ(x, 9.5, 1.3, A, True) for x in (8, 14, 26, 32)) + circ(20, 3.5, 1.3, A, True),
  'generic': s('M8 8h10v10H8zM22 8h10v10H22zM8 22h10v10H8z') + s('M27 22v10M22 27h10', A),
 }
 for name, body in ICONS.items():

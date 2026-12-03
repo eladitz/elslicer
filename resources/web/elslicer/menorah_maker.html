@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Menorah</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 350px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .colours { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: 6px 0; flex-wrap: wrap; }
+  .colours input[type=color] { width: 44px; height: 28px; padding: 0 2px; border: 1px solid var(--line); background: #16171a; border-radius: 6px; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas#canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  p.group { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  ol.steps { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+  ol.steps b { color: var(--text, #e8e8ea); }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Menorah</h1>
+  <p class="sub" style="margin-bottom:8px">Hanukkah menorahs and Advent candle bridges, with cups sized for real candles. The frame prints flat, the base and the cups print upright, all with no supports, and they push together.</p>
+
+  <h3>Kind</h3>
+  <div class="seg"><button data-kind="hanukkah">Hanukkah menorah</button><button data-kind="advent">Advent candle bridge</button></div>
+  <div class="seg" id="shamSeg"><button data-sham="raised">Shamash raised in the middle</button><button data-sham="apart">Shamash set apart</button></div>
+  <div id="countRow"><div class="seg"><button data-n="5">5 candles</button><button data-n="7">7 candles</button><button data-n="10">10 candles</button></div><div id="countSliders"></div></div>
+
+  <h3>Candles</h3>
+  <div class="seg"><button data-candle="hanukkah">Hanukkah</button><button data-candle="taper">Tapers</button><button data-candle="tealight">Tea lights</button><button data-candle="led">LED bulbs</button></div>
+  <p class="tip" id="candleTip"></p>
+  <div id="candleSliders"></div>
+  <div class="seg"><button data-cup="plain">Plain cups</button><button data-cup="flared">Flared</button><button data-cup="tulip">Tulip</button><button data-cup="ribbed">Ribbed</button></div>
+  <div class="seg"><button data-drip="none">No drip tray</button><button data-drip="dish">Drip dish</button><button data-drip="bobeche">Bobeche</button></div>
+
+  <h3>Shape</h3>
+  <p class="group">Classic</p>
+  <div class="seg"><button data-shape="arms">Branched arms</button><button data-shape="u">U arc</button><button data-shape="bar">Straight bar</button><button data-shape="pedestal">Pedestal</button></div>
+  <div class="seg" id="armSeg"><button data-arm="round">Round arms</button><button data-arm="angular">Angular arms</button></div>
+  <p class="group">More</p>
+  <div class="seg"><button data-shape="tree">Tree</button><button data-shape="star">Star of David</button><button data-shape="pointed">Pointed arch</button></div>
+  <div class="seg"><button data-shape="stepped">Stepped arch</button><button data-shape="stars">Arch of stars</button><button data-shape="scene">Arch with a scene</button></div>
+  <div class="seg" id="sceneSeg"><button data-scene="forest">Forest</button><button data-scene="village">Village</button><button data-scene="deer">Deer</button><button data-scene="city">Old city</button></div>
+  <div class="seg" id="riseSeg"><button data-rise="level">All one height</button><button data-rise="peak">Rising to the middle</button></div>
+  <p class="tip" id="shapeTip"></p>
+  <div id="shapeSliders"></div>
+
+  <h3>Decoration</h3>
+  <div class="seg"><button data-eng="none">Plain</button><button data-eng="outline">Inset line</button><button data-eng="lines">Lines</button><button data-eng="dots">Dots</button></div>
+  <p class="tip">Engraved into the front of the frame. The Star of David gets its woven crossings too.</p>
+  <div id="engSliders"></div>
+
+  <h3>Base</h3>
+  <div class="seg"><button data-base="round">Round</button><button data-base="hex">Hexagon</button><button data-base="square">Square</button><button data-base="plinth">Long plinth</button></div>
+  <div class="seg"><button data-beng="none">Plain</button><button data-beng="border">Border</button><button data-beng="dots">Dots</button><button data-beng="waves">Waves</button><button data-beng="stars">Stars</button></div>
+  <div id="baseSliders"></div>
+
+  <h3>Fit</h3>
+  <div id="fitSliders"></div>
+  <p class="tip">The gap at every joint: the frame foot in the base, each cup on its tab, and the pegs between frame parts. Raise it if parts are too tight to push together.</p>
+
+  <h3>Colour</h3>
+  <div class="colours"><span>Frame and base</span><input type="color" id="c1" value="#c9a54a"><span>Cups</span><input type="color" id="c2" value="#ece6d6"></div>
+  <p class="tip">Only for the preview. The cups are separate pieces, so they can be any filament.</p>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="assembled">Put together</button><button data-view="printed">As printed</button></div>
+
+  <h3>Printing and putting together</h3>
+  <ol class="steps" id="steps"></ol>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="studioview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+const hexColour = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16) / 255);
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+
+// Candle sizes: the candle across at its base, how deep its cup is, the cup wall, and the spacing, height and frame
+// thickness each starts with.
+const CANDLES = {
+  hanukkah: {dia: 10.5, depth: 12, wall: 1.6, s: 28, Y: 140, T: 8,
+    tip: 'Boxed Hanukkah candles, about 10–11 mm across at the base.'},
+  taper: {dia: 22, depth: 18, wall: 2, s: 46, Y: 170, T: 10,
+    tip: 'Tapers and dinner candles, about 21–22 mm across at the base.'},
+  tealight: {dia: 39, depth: 9, wall: 1.8, s: 50, Y: 150, T: 10,
+    tip: 'Tea lights in their metal cups, about 38–39 mm across.'},
+  led: {dia: 15.5, depth: 24, wall: 1.8, s: 38, Y: 150, T: 9,
+    tip: 'Battery LED candle bulbs, the kind made for candle bridges, about 15 mm across. Measure yours and set the size.'},
+};
+const ARCHES = ['pointed', 'stepped', 'stars', 'scene'];
+const DEFAULTS = {kind: 'hanukkah', sham: 'raised', n: 7, candle: 'hanukkah', dia: 10.5, fit: 0.3, depth: 12, cup: 'plain', drip: 'none',
+  shape: 'arms', arm: 'round', scene: 'forest', rise: 'level', s: 28, Y: 140, armW: 10, T: 8, eng: 'outline', engD: 0.8,
+  base: 'hex', beng: 'border', baseP: 100, Hb: 14, jfit: 0.25, c1: '#c9a54a', c2: '#ece6d6', view: 'assembled'};
+const p = {...DEFAULTS};
+const PAD = 6;              // the seat under each cup, mm tall
+const FINE = 0.3;           // grid step of the frame and base as added to the plate
+const FLOOR = 4;            // under the slot in the base
+const CH = 1.6;             // chamfer round the top of the base
+const INSET = 1.8;          // where the inset line runs, in from the edge
+const BUMP = 0.02;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ramp = (s, c) => clamp(0.5 + s / c, 0, 1);
+let TEST_STEP = 0;          // a coarser step for checking many designs quickly
+
+// ---------------------------------------------------------------------------------------------------------------
+// Flat shapes as signed distances, positive inside, each with the box it fills.
+function rectSd(x0, y0, x1, y1, x, y) {
+  const dx = Math.max(x0 - x, x - x1), dy = Math.max(y0 - y, y - y1);
+  return dx > 0 || dy > 0 ? -Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : -Math.max(dx, dy);
+}
+function rectP(x0, y0, x1, y1) {
+  if (x0 > x1) [x0, x1] = [x1, x0];
+  if (y0 > y1) [y0, y1] = [y1, y0];
+  return {bb: [x0, y0, x1, y1], f: (x, y) => rectSd(x0, y0, x1, y1, x, y)};
+}
+function segDist(x, y, ax, ay, bx, by) {
+  const vx = bx - ax, vy = by - ay, l = vx * vx + vy * vy;
+  const t = l ? clamp(((x - ax) * vx + (y - ay) * vy) / l, 0, 1) : 0;
+  return [Math.hypot(x - ax - t * vx, y - ay - t * vy), t];
+}
+// A bar with round ends, wa wide at a and wb at b.
+function capP(ax, ay, bx, by, wa, wb = wa) {
+  const r = Math.max(wa, wb) / 2;
+  return {bb: [Math.min(ax, bx) - r, Math.min(ay, by) - r, Math.max(ax, bx) + r, Math.max(ay, by) + r],
+    f: (x, y) => { const [d, t] = segDist(x, y, ax, ay, bx, by); return (wa + (wb - wa) * t) / 2 - d; }};
+}
+function discP(cx, cy, r) { return {bb: [cx - r, cy - r, cx + r, cy + r], f: (x, y) => r - Math.hypot(x - cx, y - cy)}; }
+function polySd(P) {
+  const n = P.length;
+  return (x, y) => {
+    let d = Infinity, inside = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = P[i][0], yi = P[i][1], xj = P[j][0], yj = P[j][1];
+      const ex = xj - xi, ey = yj - yi, wx = x - xi, wy = y - yi, l = ex * ex + ey * ey;
+      const t = l ? clamp((wx * ex + wy * ey) / l, 0, 1) : 0, dx = wx - ex * t, dy = wy - ey * t;
+      d = Math.min(d, dx * dx + dy * dy);
+      if ((yi > y) !== (yj > y) && x < ex * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside ? Math.sqrt(d) : -Math.sqrt(d);
+  };
+}
+const boxOf = P => [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))];
+function polyP(P) { return {bb: boxOf(P), f: polySd(P)}; }
+// A band: inside outer, outside inner.
+function bandP(outer, inner) { const fo = polySd(outer), fi = polySd(inner); return {bb: boxOf(outer), f: (x, y) => Math.min(fo(x, y), -fi(x, y))}; }
+// Bars with round joints along a line of points, tapering from wa to wb.
+function chain(pts, wa, wb = wa) {
+  const out = [], n = pts.length - 1;
+  for (let k = 0; k < n; ++k) out.push(capP(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], wa + (wb - wa) * k / n, wa + (wb - wa) * (k + 1) / n));
+  return out;
+}
+const bez = (P, C, Q, n = 10) => Array.from({length: n + 1}, (_, k) => { const t = k / n, u = 1 - t;
+  return [u * u * P[0] + 2 * u * t * C[0] + t * t * Q[0], u * u * P[1] + 2 * u * t * C[1] + t * t * Q[1]]; });
+// A bar along a line of points with sharp mitred corners, as one outline.
+function mitre(pts, w) {
+  const h = w / 2, L = [], R = [], n = pts.length;
+  const unit = (a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+  for (let i = 0; i < n; ++i) {
+    let d1 = i > 0 ? unit(pts[i - 1], pts[i]) : null, d2 = i < n - 1 ? unit(pts[i], pts[i + 1]) : null;
+    d1 = d1 || d2; d2 = d2 || d1;
+    const n1 = [-d1[1], d1[0]], n2 = [-d2[1], d2[0]];
+    let m = [n1[0] + n2[0], n1[1] + n2[1]];
+    const ml = Math.hypot(m[0], m[1]) || 1; m = [m[0] / ml, m[1] / ml];
+    const k = h / Math.max(0.35, m[0] * n1[0] + m[1] * n1[1]), b = pts[i];
+    L.push([b[0] + m[0] * k, b[1] + m[1] * k]); R.push([b[0] - m[0] * k, b[1] - m[1] * k]);
+  }
+  return [...L, ...R.reverse()];
+}
+// A star of n points, point up.
+function starPts(cx, cy, R, r, n, turn = Math.PI / 2) {
+  return Array.from({length: 2 * n}, (_, q) => { const a = turn + q * Math.PI / n, rr = q % 2 ? r : R; return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)]; });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A flat solid made from the shapes: everything in prims, less everything in cuts, plus everything in post. Its
+// height at each point comes from height(x, y, s, so, c): s the distance inside its piece, so inside the whole.
+function sdPoint(obj, x, y) {
+  let s = -1000;
+  for (const pr of obj.prims) if (x > pr.bb[0] - 3 && x < pr.bb[2] + 3 && y > pr.bb[1] - 3 && y < pr.bb[3] + 3) s = Math.max(s, pr.f(x, y));
+  for (const pr of obj.cuts) if (x > pr.bb[0] - 3 && x < pr.bb[2] + 3 && y > pr.bb[1] - 3 && y < pr.bb[3] + 3) s = Math.min(s, -pr.f(x, y));
+  for (const pr of obj.post || []) if (x > pr.bb[0] - 3 && x < pr.bb[2] + 3 && y > pr.bb[1] - 3 && y < pr.bb[3] + 3) s = Math.max(s, pr.f(x, y));
+  return s;
+}
+function makeGrid(x0, y0, x1, y1, c) {
+  const nu = Math.max(2, Math.ceil((x1 - x0) / c) + 1), nv = Math.max(2, Math.ceil((y1 - y0) / c) + 1);
+  return {nu, nv, c, x0, y0, xs: Float64Array.from({length: nu}, (_, i) => x0 + i * c), ys: Float64Array.from({length: nv}, (_, j) => y0 + j * c)};
+}
+function fieldOn(g, obj) {
+  const sd = new Float32Array(g.nu * g.nv).fill(-1000), m = 2 * g.c;
+  const over = (pr, fn) => {
+    const i0 = Math.max(0, Math.floor((pr.bb[0] - m - g.x0) / g.c)), i1 = Math.min(g.nu - 1, Math.ceil((pr.bb[2] + m - g.x0) / g.c));
+    const j0 = Math.max(0, Math.floor((pr.bb[1] - m - g.y0) / g.c)), j1 = Math.min(g.nv - 1, Math.ceil((pr.bb[3] + m - g.y0) / g.c));
+    for (let j = j0; j <= j1; ++j) for (let i = i0; i <= i1; ++i) fn(j * g.nu + i, pr.f(g.xs[i], g.ys[j]));
+  };
+  for (const pr of obj.prims) over(pr, (k, v) => { if (v > sd[k]) sd[k] = v; });
+  for (const pr of obj.cuts) over(pr, (k, v) => { if (-v < sd[k]) sd[k] = -v; });
+  for (const pr of obj.post || []) over(pr, (k, v) => { if (v > sd[k]) sd[k] = v; });
+  return sd;
+}
+// Where a grid edge with nothing at either end has something on both sides, the two would share it once flattened;
+// a hair of thickness at one end keeps the surface whole.
+function repair(H, nu, nv) {
+  const Z = k => H[k] === 0, tri = (a, b, c) => !(Z(a) && Z(b) && Z(c));
+  for (let pass = 0, changed = true; changed && pass < 30; ++pass) {
+    changed = false;
+    for (let j = 1; j + 1 < nv; ++j) for (let i = 1; i + 1 < nu; ++i) {
+      const k = j * nu + i;
+      if (!Z(k)) continue;
+      if ((Z(k + 1) && tri(k, k + 1, k + 1 + nu) && tri(k - nu, k + 1, k))
+        || (Z(k + nu) && tri(k, k + 1 + nu, k + nu) && tri(k - 1, k, k + nu))
+        || (Z(k + 1 + nu) && tri(k, k + 1, k + 1 + nu) && tri(k, k + 1 + nu, k + nu))) { H[k] = BUMP; changed = true; }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Splitting a flat solid too big for the bed: straight cuts across, each with round pegs (a neck and a head, like a
+// jigsaw piece) where the solid is wide enough to hold one, so the parts lock together flat.
+function evalCut(sd, c, B0, B1, R) {
+  let score = 0, butts = 0, start = null, peak = 0;
+  const knobs = [];
+  const close = (s, e) => {
+    const L = e - s;
+    if (L < 1.5) { score -= 3; butts++; return; }
+    if (peak < 1.8) score -= 3;
+    const nk = Math.max(1, Math.floor(L / 40));
+    let any = false;
+    for (let q = 0; q < nk; ++q) {
+      const v = s + (q + 0.5) * L / nk;
+      let got = 0;
+      for (let r = R; r >= 2.5; r -= 0.5)
+        if (sd(c + 1.15 * r, v) >= r + 1.4 && sd(c + 0.5 * r, v + 0.55 * r) > 0.8 && sd(c + 0.5 * r, v - 0.55 * r) > 0.8 && sd(c - 1.5, v) > 0.8) { got = r; break; }
+      if (got) { knobs.push({v, r: got}); score += 1 + got / 10; any = true; }
+    }
+    if (!any) { score -= 1.5; butts++; }
+  };
+  for (let v = B0 - 1; v <= B1 + 1.5; v += 0.5) {
+    const d = v <= B1 + 1 ? sd(c, v) : -1;
+    if (d > 0) { if (start === null) { start = v; peak = 0; } peak = Math.max(peak, d); }
+    else if (start !== null) { close(start, v); start = null; }
+  }
+  return {score, knobs, butts};
+}
+// Cuts one after another, each near its share of the length, but never leaving a part longer than most.
+function chooseCuts(sd, A0, A1, B0, B1, n, R, keep, most) {
+  const out = [], reach = 2.3 * R + 3;
+  let prev = A0;
+  for (let k = 1; k < n; ++k) {
+    const ideal = A0 + (A1 - A0) * k / n, win = 0.22 * (A1 - A0) / n;
+    const lo = Math.max(ideal - win, A1 - (n - k) * (most - reach)), hi = Math.min(ideal + win, prev + most - reach - (k > 1 ? 1 : 0));
+    let best = null;
+    for (let c = Math.min(lo, hi); c <= Math.max(lo, hi); c += 1) {
+      if (keep.some(([a, b]) => c > a - 3 && c < b + 3)) continue;
+      const e = evalCut(sd, c, B0, B1, R), score = e.score - Math.abs(c - ideal) * 0.01;
+      if (!best || score > best.score) best = {c, score, ...e};
+    }
+    if (!best) best = {c: ideal, ...evalCut(sd, ideal, B0, B1, R)};
+    out.push({c: best.c, knobs: best.knobs, butts: best.butts});
+    prev = best.c;
+  }
+  return out;
+}
+function planSplit(obj, bed) {
+  const [X0, Y0, X1, Y1] = obj.bb, W = X1 - X0, H = Y1 - Y0, R = obj.R, reach = 2.3 * R + 3, m = 8;
+  const fits = (w, h) => (w <= bed[0] - m && h <= bed[1] - m) || (h <= bed[0] - m && w <= bed[1] - m);
+  let best = null;
+  for (let nx = 1; nx <= 6; ++nx) for (let ny = 1; ny <= 6; ++ny) {
+    const w = W / nx + (nx > 1 ? reach : 0), h = H / ny + (ny > 1 ? reach : 0);
+    if (fits(w, h) && (!best || nx * ny < best.nx * best.ny)) best = {nx, ny};
+  }
+  const ok = !!best;
+  best = best || {nx: Math.min(6, Math.ceil(W / (bed[0] - 30))), ny: Math.min(6, Math.ceil(H / (bed[1] - 30)))};
+  const sdp = (x, y) => sdPoint(obj, x, y);
+  // Which way round the parts lie on the bed decides how long each may be.
+  const turn = !((W / best.nx + reach) <= bed[0] - m && (H / best.ny + reach) <= bed[1] - m);
+  const most = turn ? [bed[1] - m, bed[0] - m] : [bed[0] - m, bed[1] - m];
+  const xc = chooseCuts(sdp, X0, X1, Y0, Y1, best.nx, R, (obj.keep && obj.keep.x) || [], most[0]);
+  const yc = chooseCuts((u, v) => sdp(v, u), Y0, Y1, X0, X1, best.ny, R, (obj.keep && obj.keep.y) || [], most[1]);
+  for (const cut of xc) cut.knobs = cut.knobs.filter(k => yc.every(o => Math.abs(k.v - o.c) > reach));
+  for (const cut of yc) cut.knobs = cut.knobs.filter(k => xc.every(o => Math.abs(k.v - o.c) > reach));
+  const pegs = [...xc, ...yc].reduce((n, cut) => n + cut.knobs.length, 0);
+  const butts = [...xc, ...yc].reduce((n, cut) => n + (cut.knobs.length ? 0 : 1), 0);
+  return {xc, yc, ok, pegs, butts};
+}
+function knobSd(cut, a, b) {
+  let best = -1e9;
+  for (const k of cut.knobs) {
+    const ci = k.r - Math.hypot(a - cut.c - 1.15 * k.r, b - k.v);
+    const neck = rectSd(cut.c - 1, k.v - 0.55 * k.r, cut.c + 1.2 * k.r, k.v + 0.55 * k.r, a, b);
+    best = Math.max(best, ci, neck);
+  }
+  return best;
+}
+// Positive on the low side of a cut, pegs included.
+const lowSide = (cut, a, b) => Math.max(cut.c - a, knobSd(cut, a, b));
+function cellSd(plan, ix, iy, x, y, gap) {
+  let s = 1e9;
+  if (ix > 0) s = Math.min(s, -lowSide(plan.xc[ix - 1], x, y) - gap / 2);
+  if (ix < plan.xc.length) s = Math.min(s, lowSide(plan.xc[ix], x, y) - gap / 2);
+  if (iy > 0) s = Math.min(s, -lowSide(plan.yc[iy - 1], y, x) - gap / 2);
+  if (iy < plan.yc.length) s = Math.min(s, lowSide(plan.yc[iy], y, x) - gap / 2);
+  return s;
+}
+// The parts as closed height-field sheets, flat on the bed.
+function buildPieces(obj, plan, c) {
+  const pieces = [], nx = plan.xc.length + 1, ny = plan.yc.length + 1, [X0, Y0, X1, Y1] = obj.bb, reach = 2.3 * obj.R + 1;
+  const multi = nx * ny > 1, gap = p.jfit + c;
+  for (let iy = 0; iy < ny; ++iy) for (let ix = 0; ix < nx; ++ix) {
+    const xa = ix > 0 ? plan.xc[ix - 1].c - 1 : X0, xb = ix < nx - 1 ? plan.xc[ix].c + reach : X1;
+    const ya = iy > 0 ? plan.yc[iy - 1].c - 1 : Y0, yb = iy < ny - 1 ? plan.yc[iy].c + reach : Y1;
+    const g = makeGrid(Math.max(X0, xa) - 2 * c, Math.max(Y0, ya) - 2 * c, Math.min(X1, xb) + 2 * c, Math.min(Y1, yb) + 2 * c, c);
+    const sd = fieldOn(g, obj), H = new Float32Array(sd.length);
+    const lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    for (let j = 0; j < g.nv; ++j) for (let i = 0; i < g.nu; ++i) {
+      const k = j * g.nu + i, so = sd[k];
+      if (so <= -c) continue;
+      const x = g.xs[i], y = g.ys[j], s = multi ? Math.min(so, cellSd(plan, ix, iy, x, y, gap)) : so;
+      if (s <= -c / 2) continue;
+      const h = Math.max(0, obj.height(x, y, s, so, c));
+      if (h <= 0) continue;
+      H[k] = h;
+      lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y);
+    }
+    if (lo[0] > hi[0]) continue;
+    repair(H, g.nu, g.nv);
+    const sheet = Lamp.sheet(g.nu, g.nv, false, (i, j, front) => [g.xs[i], g.ys[j], front ? H[j * g.nu + i] : 0]);
+    pieces.push({sheet, lo, hi, ix, iy});
+  }
+  return pieces;
+}
+const fitsBed = (w, h, bed) => (w <= bed[0] && h <= bed[1]) || (h <= bed[0] && w <= bed[1]);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The cups: a collar round a slot that fits over the tab on top of the frame, a roof over the slot at 45°, and the
+// cup on top, with a drip dish or a bobeche if wanted. Every slope that hangs out is at 45° or steeper.
+function cupDims() {
+  const C = CANDLES[p.candle], D = p.dia + p.fit, wall = C.wall, Rb = D / 2 + wall;
+  const hy = (p.T + p.jfit) / 2, ht = Rb > 12 ? 8 : 6;
+  const Wt = clamp(2 * Math.sqrt(Math.max(0, (Rb - 1.4) ** 2 - hy * hy)) - p.jfit - FINE, 6, 30);
+  const hx = (Wt + p.jfit + FINE) / 2, Rc = Math.max(Rb, Math.hypot(hx, hy) + 1.4);
+  const hs = ht + 0.4, g = hy - 0.3;
+  const extra = clamp(0.35 * D, 6, 12);
+  const out = {D, wall, Rb, Rc, hx, hy, ht, Wt, hs, g, extra};
+  out.Rmax = Math.max(Rc, Rb + (p.cup === 'flared' ? 3 : p.cup === 'tulip' ? Math.min(3, 0.12 * D) : 0.5), p.drip !== 'none' ? Rb + extra : 0);
+  out.sw = Math.max(Wt + 6, p.armW + 2);
+  return out;
+}
+// Points round a rectangle of half sizes hx, hy, the same number along each side whatever its size.
+function rectRound(hx, hy, nA, nB) {
+  const corners = [[hx, -hy], [hx, hy], [-hx, hy], [-hx, -hy]], out = [];
+  for (let e = 0; e < 4; ++e) {
+    const a = corners[e], b = corners[(e + 1) % 4], n = e % 2 ? nB : nA;
+    for (let q = 0; q < n; ++q) out.push([a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n]);
+  }
+  return out;
+}
+// Lists of points made the same length by halving the longest steps of the shorter one.
+function evenUp(A, B) {
+  const grow = (L, n) => {
+    L = L.slice();
+    while (L.length < n) {
+      let k = 0, best = -1;
+      for (let i = 0; i + 1 < L.length; ++i) { const d = Math.hypot(L[i + 1][0] - L[i][0], L[i + 1][1] - L[i][1]); if (d > best) { best = d; k = i; } }
+      L.splice(k + 1, 0, [(L[k][0] + L[k + 1][0]) / 2, (L[k][1] + L[k + 1][1]) / 2]);
+    }
+    return L;
+  };
+  const n = Math.max(A.length, B.length);
+  return [grow(A, n), grow(B, n)];
+}
+function cupSheets(cd, preview) {
+  const {D, Rb, Rc, hx, hy, hs, g} = cd;
+  const M = preview ? 64 : clamp(Math.round(2 * Math.PI * cd.Rmax / 0.45), 96, 288);
+  const nA = Math.max(4, Math.round(2 * hy * 2.5)), nB = Math.max(4, Math.round(2 * hx * 2.5));
+  const r0 = rectRound(hx, hy, nA, nB), r1 = rectRound(hx, 0.3, nA, nB), N = r0.length;
+  const ang = r0.map(q => Math.atan2(q[1], q[0]));
+  const collar = Lamp.sheet(N, 2, true, (i, j, front) => front ? [Rc * Math.cos(ang[i]), Rc * Math.sin(ang[i]), j ? hs : 0] : [r0[i][0], r0[i][1], j ? hs : 0]);
+  const zs = [hs - 0.05, hs, hs + g];
+  const gable = Lamp.sheet(N, 3, true, (i, j, front) => {
+    if (front) return [Rc * Math.cos(ang[i]), Rc * Math.sin(ang[i]), zs[j]];
+    const q = j < 2 ? r0[i] : r1[i];
+    return [q[0], q[1], zs[j]];
+  });
+  // The cup, turned: the outside up from the roof, and the inside down the axis, across the floor and up the wall.
+  const z0 = hs + g - 0.2, zt = hs + g + 0.5, zb = zt + Math.abs(Rb - Rc);
+  const zf = Math.max(hs + g + 1.6, Rc < Rb ? zb : 0);
+  let ztop = zf + p.depth;
+  const Rd = Rb + cd.extra, zfl = zb + (Rd - Rb);
+  if (p.drip === 'dish') ztop = Math.max(ztop, zfl + 2.5);
+  let bulge = p.cup === 'tulip' ? Math.min(3, 0.12 * D) : 0;
+  const F = [[Rc, z0], [Rc, zt]];
+  if (Math.abs(Rb - Rc) > 0.01) F.push([Rb, zb]);
+  let zs0 = zb;
+  if (p.drip === 'dish') { F.push([Rd, zfl], [Rd, zfl + 3], [Rd - 1.6, zfl + 3], [Rd - 1.6, zfl], [Rb, zfl]); zs0 = zfl; }
+  let zsEnd = ztop, Rbo = Rb + cd.extra;
+  if (p.drip === 'bobeche') { zsEnd = Math.max(zs0, ztop - 2.5 - (Rbo - Rb)); Rbo = Rb + (ztop - 2.5 - zsEnd); }
+  const H = Math.max(1, zsEnd - zs0);
+  bulge = Math.min(bulge, 0.9 * H / Math.PI);
+  const radius = z => {
+    const t = clamp((z - zs0) / H, 0, 1);
+    return Rb + (p.cup === 'flared' ? 3 * t : 0) + bulge * Math.sin(Math.PI * t);
+  };
+  const steps = Math.max(2, Math.ceil(H / (preview ? 1.2 : 0.5)));
+  for (let k = 1; k <= steps; ++k) { const z = zs0 + H * k / steps; F.push([radius(z), z]); }
+  if (p.drip === 'bobeche') F.push([Rbo, ztop - 2.5], [Rbo, ztop]);
+  else { const rt = radius(ztop); F[F.length - 1] = [rt, ztop - 0.6]; F.push([rt - 0.6, ztop]); }
+  const B = [[0, z0], [0, zf], [D / 2, zf], [D / 2, ztop]];
+  const [FF, BB] = evenUp(F, B);
+  const ribbed = p.cup === 'ribbed', nr = Math.max(8, Math.round(2 * Math.PI * Rb / 4));
+  const body = Lamp.sheet(M, FF.length, true, (i, j, front) => {
+    const a = 2 * Math.PI * i / M;
+    let [r, z] = front ? FF[j] : BB[j];
+    if (front && ribbed && z > zs0 + 1 && z < zsEnd - 1) r += 0.5 * Math.min(1, (z - zs0 - 1) / 1.5, (zsEnd - 1 - z) / 1.5) * Math.cos(nr * a);
+    return [r * Math.cos(a), r * Math.sin(a), z];
+  });
+  return {sheets: [collar, gable, body], height: ztop + 0, top: ztop};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The designs. Each places the candles (x along, y up the frame, the seat under each cup) and the shapes joining
+// them to the feet that stand in the base. The frame lies in x and y, printed flat.
+function candleList() {
+  const s = p.s, out = [];
+  if (p.kind === 'hanukkah') {
+    if (p.sham === 'raised') for (let i = 0; i < 9; ++i) out.push({x: (i - 4) * s, sham: i === 4});
+    else { for (let i = 0; i < 8; ++i) out.push({x: (i - 3.5) * s, sham: false}); out.push({x: 4.8 * s, sham: true, apart: true}); }
+  } else for (let i = 0; i < p.n; ++i) out.push({x: (i - (p.n - 1) / 2) * s, sham: false});
+  return out;
+}
+const riseBy = () => clamp(0.16 * p.Y, 16, 40);
+const rowY = x => p.rise === 'peak' ? Math.max(p.Y * 0.45, p.Y - 0.45 * Math.abs(x)) : p.Y;
+function rowSet(cs) {
+  const row = cs.filter(c => !c.apart), end = Math.max(...row.map(c => Math.abs(c.x)));
+  for (const c of cs) c.y = c.apart ? rowY(end) + riseBy() : rowY(c.x) + (c.sham ? riseBy() : 0);
+  return row;
+}
+// The foot at the bottom of a stem: a flare out to w at the base, standing on the base.
+function flare(x, w, stemW) {
+  const fh = Math.max(4, (w - stemW) / 2 + 4);
+  return polyP([[x - w / 2, 0], [x + w / 2, 0], [x + stemW / 2, fh], [x - stemW / 2, fh]]);
+}
+const isArch = () => ARCHES.includes(p.shape);
+
+const SHAPES = {
+  arms(cs, K) {
+    const row = rowSet(cs), P = [], w = p.armW, stemW = w * 1.6;
+    const side = row.filter(c => Math.abs(c.x) > 0.1), ctr = row.find(c => Math.abs(c.x) <= 0.1);
+    const minY = Math.min(...row.map(c => c.y));
+    let stemTop = 40;
+    if (side.length) {
+      const rMax = Math.max(...side.map(c => Math.abs(c.x)));
+      if (p.arm === 'round') {
+        const Yc = minY - PAD - 14, e = clamp((Yc - 30) / rMax, 0.15, 1);
+        for (const c of side) {
+          const r = Math.abs(c.x), sg = Math.sign(c.x), pts = [];
+          for (let q = 0; q <= 24; ++q) { const a = Math.PI / 2 * q / 24; pts.push([sg * r * Math.sin(a), Yc - e * r * Math.cos(a)]); }
+          P.push(...chain(pts, w), capP(c.x, Yc, c.x, c.y - PAD + 1, w));
+        }
+        stemTop = Yc - e * Math.min(...side.map(c => Math.abs(c.x))) + w;
+      } else {
+        for (const c of side) {
+          const m = clamp((c.y - PAD - 44) / Math.abs(c.x), 0.1, 1), Yd = c.y - PAD - 14, yj = Yd - Math.abs(c.x) * m;
+          P.push(polyP(mitre([[0, yj], [c.x, Yd], [c.x, c.y - PAD + 1]], w)));
+          stemTop = Math.max(stemTop, yj + w);
+        }
+      }
+    }
+    if (ctr) stemTop = ctr.y - PAD + 1;
+    const fw = Math.max(46, stemW + 26);
+    P.push(rectP(-stemW / 2, 0, stemW / 2, stemTop), flare(0, fw, stemW));
+    return {prims: P, feet: [{x: 0, w: fw}]};
+  },
+  u(cs, K) {
+    const row = rowSet(cs), P = [], w = p.armW, bw = w * 1.5, minY = Math.min(...row.map(c => c.y));
+    const Ra = Math.max(20, ...row.map(c => Math.abs(c.x))), Yu = minY - PAD - 16, Rb = clamp(Yu - 35, 15, Ra);
+    const pts = [];
+    for (let q = 0; q <= 48; ++q) { const a = Math.PI * q / 48; pts.push([-Ra * Math.cos(a), Yu - Rb * Math.sin(a)]); }
+    P.push(...chain(pts, bw));
+    for (const c of row) {
+      const yu = Yu - Rb * Math.sqrt(Math.max(0, 1 - (c.x / Ra) ** 2));
+      P.push(capP(c.x, yu, c.x, c.y - PAD + 1, w));
+    }
+    const stemW = w * 1.8, fw = Math.max(46, stemW + 26);
+    P.push(rectP(-stemW / 2, 0, stemW / 2, Yu - Rb + 1), flare(0, fw, stemW));
+    return {prims: P, feet: [{x: 0, w: fw}]};
+  },
+  bar(cs, K) {
+    const row = rowSet(cs), P = [], w = p.armW, barH = Math.max(10, w * 1.1), xs = row.map(c => c.x);
+    const xa = Math.min(...xs) - K.sw / 2 - 3, xb = Math.max(...xs) + K.sw / 2 + 3, Yb = Math.min(...row.map(c => c.y)) - PAD + 1;
+    P.push(rectP(xa, Yb - barH, xb, Yb));
+    for (const c of row) if (c.y - PAD + 1 > Yb + 0.5) P.push(rectP(c.x - w / 2, Yb - 1, c.x + w / 2, c.y - PAD + 1));
+    const stemW = w * 1.8, fw = Math.max(46, stemW + 26);
+    P.push(rectP(-stemW / 2, 0, stemW / 2, Yb - barH + 1), flare(0, fw, stemW));
+    const by = Math.max(24, (Yb - barH) * 0.4), bx = (xb - xa) * 0.3;
+    if (Yb - barH - by > 20) for (const sg of [-1, 1]) P.push(polyP(mitre([[0, by], [sg * bx, Yb - barH + 2]], w * 0.9)));
+    return {prims: P, feet: [{x: 0, w: fw}]};
+  },
+  pedestal(cs, K) {
+    const row = rowSet(cs), P = [], w = p.armW, stemW = w * 1.5, fw = Math.max(64, stemW * 4.5), xs = row.map(c => c.x);
+    const barH = Math.max(9, w), Yb = Math.min(...row.map(c => c.y)) - PAD - 14;
+    const xa = Math.min(...xs) - K.sw / 2 - 2, xb = Math.max(...xs) + K.sw / 2 + 2;
+    const hf = clamp((Yb - barH) * 0.42, 20, 90), R = [], L = [];
+    for (let q = 0; q <= 24; ++q) { const y = hf * q / 24, hw = stemW / 2 + (fw / 2 - stemW / 2) * Math.pow(1 - q / 24, 2.4); R.push([hw, y]); L.unshift([-hw, y]); }
+    P.push(polyP([...R, ...L]), rectP(-stemW / 2, hf - 1, stemW / 2, Yb - barH + 1));
+    P.push(discP(0, hf + (Yb - barH - hf) * 0.55, stemW * 0.95));
+    P.push(capP(xa + barH / 2, Yb - barH / 2, xb - barH / 2, Yb - barH / 2, barH));
+    for (const c of row) {
+      const top = c.y - PAD + 1;
+      P.push(capP(c.x, Yb - 2, c.x, top, w * 0.7, w * 1.1), discP(c.x, Yb + (top - Yb) * 0.4, w * 0.72));
+    }
+    return {prims: P, feet: [{x: 0, w: fw}]};
+  },
+  tree(cs, K) {
+    rowSet(cs);
+    const P = [], w = p.armW, leaves = [...cs].sort((a, b) => a.x - b.x), minY = Math.min(...cs.map(c => c.y));
+    const tw0 = w * 2.6, F0 = [0, Math.max(40, (minY - PAD) * 0.36)], fw = Math.max(56, w * 5.5);
+    P.push(capP(0, 0, F0[0], F0[1], tw0, tw0 * 0.85));
+    for (const sg of [-1, 1]) {
+      P.push(...chain(bez([0, F0[1] * 0.5], [sg * fw * 0.12, 8], [sg * (fw / 2 - w * 0.35), w * 0.35], 8), w * 1.6, w * 0.7));
+      P.push(...chain(bez([0, F0[1] * 0.35], [sg * fw * 0.08, 4], [sg * fw * 0.22, w * 0.4], 6), w * 1.3, w * 0.8));
+    }
+    const levels = n => Math.max(1, Math.ceil(Math.log2(n)));
+    const grow = (group, Pt, wP) => {
+      if (group.length === 1) {
+        const L = group[0], top = [L.x, L.y - PAD + 1], mid = [L.x, Math.max(Pt[1] + 8, L.y - PAD - 20)];
+        P.push(...chain(bez(Pt, [L.x, Pt[1] + 0.3 * (mid[1] - Pt[1])], mid, 10), wP, w), capP(mid[0], mid[1], top[0], top[1], w));
+        return;
+      }
+      const n = group.length, gy = Math.min(...group.map(c => c.y));
+      const dy = Math.max(8, (gy - PAD - 26 - Pt[1]) / levels(n));
+      let parts;
+      if (n % 2) { const h = (n - 1) / 2; parts = [group.slice(0, h), [group[h]], group.slice(h + 1)]; }
+      else parts = [group.slice(0, n / 2), group.slice(n / 2)];
+      for (const sub of parts) {
+        if (sub.length === 1) { grow(sub, Pt, wP); continue; }
+        const Q = [sub.reduce((a, c) => a + c.x, 0) / sub.length, Pt[1] + dy], wQ = w * (1 + 0.28 * Math.sqrt(sub.length - 1));
+        P.push(...chain(bez(Pt, [Q[0], Pt[1] + 0.3 * dy], Q, 10), wP, wQ));
+        grow(sub, Q, wQ);
+      }
+    };
+    grow(leaves, F0, tw0 * 0.85);
+    return {prims: P, feet: [{x: 0, w: fw, noFlare: true}], flareW: fw};
+  },
+  star(cs, K) {
+    // The cups stand close along the star's edges, so it is no bigger than it needs to be.
+    const P = [], w = Math.max(p.armW, 7), bw = w * 1.1, s = Math.min(p.s, 2 * K.Rmax + 6);
+    const ctr = cs.find(c => Math.abs(c.x) < 0.1 && !c.apart), sides = cs.filter(c => !c.apart && c !== ctr);
+    const right = sides.filter(c => c.x > 0).sort((a, b) => a.x - b.x), left = sides.filter(c => c.x < 0).sort((a, b) => b.x - a.x);
+    const h = Math.max(right.length, left.length, 1);
+    const Rs = Math.max(60, ((h - 1) * s + K.sw + 4 + 1.2 * bw) / 0.5774);
+    const cy = Math.max(p.Y - PAD + 2 - Rs / 2, Rs + 30), ye = cy + Rs / 2, xo = 0.866 * Rs - K.sw / 2 - 3;
+    right.forEach((c, k) => { c.x = xo - (right.length - 1 - k) * s; c.y = ye - 2 + PAD; });
+    left.forEach((c, k) => { c.x = -(xo - (left.length - 1 - k) * s); c.y = ye - 2 + PAD; });
+    if (ctr) { ctr.x = 0; ctr.y = cy + Rs + PAD - 4; P.push(rectP(-w / 2, cy + Rs - 3 * bw, w / 2, ctr.y - PAD + 1)); }
+    for (const c of cs) if (c.apart) { c.x = 0.866 * Rs + 0.7 * s; c.y = ye + riseBy(); }
+    const tri = (r, turn) => [0, 1, 2].map(q => { const a = turn + q * 2 * Math.PI / 3; return [r * Math.cos(a), cy + r * Math.sin(a)]; });
+    const A = [tri(Rs, Math.PI / 2), tri(Rs - 2 * bw, Math.PI / 2)], B = [tri(Rs, -Math.PI / 2), tri(Rs - 2 * bw, -Math.PI / 2)];
+    P.push(bandP(...A), bandP(...B));
+    const stemW = w * 1.9, fw = Math.max(50, stemW + 26);
+    P.push(rectP(-stemW / 2, 0, stemW / 2, cy - Rs + 16), flare(0, fw, stemW));
+    // The weave: where the bands cross, the one on top has its edges carried across the one beneath, turn about.
+    const fa = [polySd(A[0]), polySd(A[1])], fb = [polySd(B[0]), polySd(B[1])];
+    const band = (f, x, y) => Math.min(f[0](x, y), -f[1](x, y));
+    const decor = (x, y, so, c) => {
+      if (y < cy - Rs - 2 || y > cy + Rs + 2) return 0;
+      const sa = band(fa, x, y), sb = band(fb, x, y);
+      if (sa < -1 && sb < -1) return 0;
+      const k = ((Math.round(Math.atan2(y - cy, x) / (Math.PI / 3)) % 6) + 6) % 6, aOver = k % 2 === 0;
+      const under = aOver ? sb : sa, over = aOver ? sa : sb;
+      return under > 0.3 ? ramp(0.45 - Math.abs(over), c) : 0;
+    };
+    return {prims: P, feet: [{x: 0, w: fw}], decor};
+  },
+  pointed(cs, K) {
+    const row = cs.filter(c => !c.apart), P = [], w = p.armW, bw = Math.max(w * 2, 18);
+    const maxX = Math.max(20, ...row.map(c => Math.abs(c.x))), Xf = maxX + K.sw / 2 + 8, Ya = p.Y - PAD + 2, k = Ya / Xf;
+    const bwv = Math.min(bw * Math.sqrt(1 + k * k), Ya * 0.6), Xi = (Ya - bwv) / k, yTop = x => Ya - k * Math.abs(x);
+    P.push(polyP([[-Xf, 0], [0, Ya], [Xf, 0], [Xi, 0], [0, Ya - bwv], [-Xi, 0]]));
+    for (const c of row) {
+      const lo = Math.min(Xf, Math.abs(c.x) + K.sw / 2), hi = Math.max(0, Math.abs(c.x) - K.sw / 2);
+      c.y = yTop(hi) + PAD - 1.5;
+      P.push(rectP(c.x - K.sw / 2, yTop(lo) - 3, c.x + K.sw / 2, yTop(hi) + 0.5));
+      if (c.sham) { P.push(rectP(c.x - w / 2, c.y - PAD - 1, c.x + w / 2, c.y + riseBy() - PAD + 1)); c.y += riseBy(); }
+    }
+    return {prims: P, feet: [{x: -(Xf + Xi) / 2, w: Xf - Xi, noFlare: true}, {x: (Xf + Xi) / 2, w: Xf - Xi, noFlare: true}]};
+  },
+  stepped(cs, K) {
+    const row = cs.filter(c => !c.apart), P = [], s = p.s, w = p.armW;
+    const rank = c => Math.floor(Math.abs(c.x) / s + 1e-6), maxRank = Math.max(1, ...row.map(rank));
+    const stepH = clamp((p.Y - PAD - 50) / maxRank, 6, 32), bw = stepH + 16;
+    for (const c of row) {
+      c.y = p.Y - stepH * rank(c);
+      const top = c.y - PAD + 1;
+      P.push(rectP(c.x - s / 2 - 0.5, top - bw, c.x + s / 2 + 0.5, top));
+      if (c.sham) { P.push(rectP(c.x - w / 2, top - 2, c.x + w / 2, top + riseBy())); c.y += riseBy(); }
+    }
+    const lw = Math.max(K.sw, 26), feet = [];
+    for (const c of [row[0], row[row.length - 1]]) {
+      const sg = Math.sign(c.x) || 1, xe = c.x + sg * (s / 2 + 0.5);
+      P.push(rectP(xe - sg * lw, 0, xe, c.y - PAD + 1));
+      feet.push({x: xe - sg * lw / 2, w: lw, noFlare: true});
+    }
+    return {prims: P, feet};
+  },
+  stars(cs, K) {
+    const row = cs.filter(c => !c.apart), P = [], s = p.s, nP = p.kind === 'hanukkah' ? 6 : 8;
+    const R = 0.7 * s, ri = R * (nP === 6 ? 0.577 : 0.62), maxX = Math.max(20, ...row.map(c => Math.abs(c.x))), a = maxX / 0.82;
+    const yb = R + 12, yTopC = Math.max(p.Y - PAD + 2 - R, yb + 10);
+    const yc = x => yb + (yTopC - yb) * Math.sqrt(Math.max(0, 1 - (x / a) ** 2));
+    const inner = [];
+    for (const c of row) {
+      const cy = yc(c.x);
+      P.push(polyP(starPts(c.x, cy, R, ri, nP)));
+      inner.push({x: c.x, y: cy, f: polySd(starPts(c.x, cy, R * 0.52, ri * 0.52, nP))});
+      c.y = cy + R + PAD - 3;
+      if (c.sham) { P.push(rectP(c.x - p.armW / 2, c.y - PAD - 1, c.x + p.armW / 2, c.y + riseBy() - PAD + 1)); c.y += riseBy(); }
+    }
+    const sorted = [...row].sort((u, v) => u.x - v.x);
+    P.push(...chain(sorted.map(c => [c.x, yc(c.x)]), p.armW));
+    const feet = [];
+    for (const c of [sorted[0], sorted[sorted.length - 1]]) { P.push(rectP(c.x - R * 0.45, 0, c.x + R * 0.45, yc(c.x))); feet.push({x: c.x, w: R * 0.9, noFlare: true}); }
+    const decor = (x, y, so, c) => {
+      let g = 0;
+      for (const st of inner) if (Math.abs(x - st.x) < R * 0.6 && Math.abs(y - st.y) < R * 0.6) g = Math.max(g, ramp(0.45 - Math.abs(st.f(x, y)), c));
+      return g;
+    };
+    return {prims: P, feet, decor};
+  },
+  scene(cs, K) {
+    const row = cs.filter(c => !c.apart), P = [], w = p.armW, bw = Math.max(w * 2, 18);
+    const maxX = Math.max(20, ...row.map(c => Math.abs(c.x))), a = maxX + K.sw / 2 + 10, b = p.Y - PAD + 2, ai = a - bw, bi = b - bw;
+    const ell = (A, B) => Array.from({length: 97}, (_, q) => { const t = Math.PI * q / 96; return [A * Math.cos(t), B * Math.sin(t)]; });
+    P.push(polyP(ell(a, b)));
+    const yTop = x => b * Math.sqrt(Math.max(0, 1 - (x / a) ** 2));
+    for (const c of row) {
+      const lo = Math.min(a - 0.5, Math.abs(c.x) + K.sw / 2), hi = Math.max(0, Math.abs(c.x) - K.sw / 2);
+      c.y = yTop(hi) + PAD - 1.5;
+      P.push(rectP(c.x - K.sw / 2, yTop(lo) - 3, c.x + K.sw / 2, yTop(hi) + 0.5));
+      if (c.sham) { P.push(rectP(c.x - w / 2, c.y - PAD - 1, c.x + w / 2, c.y + riseBy() - PAD + 1)); c.y += riseBy(); }
+    }
+    const groundH = Math.max(10, bi * 0.1), innerSd = polySd(ell(ai, bi));
+    const shapes = sceneShapes(p.scene, ai * 0.92, groundH, (bi - groundH) * 0.9);
+    const sceneSd = (x, y) => { let s = -1000; for (const sh of shapes) if (x > sh.bb[0] - 1 && x < sh.bb[2] + 1 && y > sh.bb[1] - 1 && y < sh.bb[3] + 1) s = Math.max(s, sh.f(x, y)); return s; };
+    const cut = {bb: [-ai, groundH, ai, bi], f: (x, y) => Math.min(sceneSd(x, y), innerSd(x, y) - 2.5, y - groundH)};
+    const decor = (x, y, so, c) => y > groundH - 1 ? ramp(0.45 - Math.abs(innerSd(x, y)), c) : 0;
+    const fx = a - 28;
+    return {prims: P, cuts: [cut], feet: [{x: -fx, w: 40, noFlare: true}, {x: fx, w: 40, noFlare: true}], decor};
+  },
+};
+
+// Silhouettes cut through the panel of the scene arch, standing on its ground line. U is the half width they
+// spread over, y0 the ground and H the height they may reach.
+function sceneShapes(kind, U, y0, H) {
+  const out = [], poly = P => out.push(polyP(P));
+  const pine = (u, h, wd) => {
+    const x0 = u * U, r = [[0.07, 0], [0.07, 0.14], [0.5, 0.14], [0.2, 0.42], [0.4, 0.42], [0.15, 0.68], [0.3, 0.68], [0, 1]];
+    poly([...r.map(([a, b]) => [x0 + a * wd * H, y0 + b * h * H]), ...r.slice(0, -1).reverse().map(([a, b]) => [x0 - a * wd * H, y0 + b * h * H])]);
+  };
+  const house = (u, wd, h, roof) => {
+    const x0 = u * U, W = wd * H, Hh = h * H, Rf = roof * H, ry = x => y0 + Hh + Rf * (1 - Math.abs(x - x0) / (W / 2));
+    poly([[x0 - W / 2, y0], [x0 + W / 2, y0], [x0 + W / 2, y0 + Hh], [x0 + W * 0.32, ry(x0 + W * 0.32)], [x0 + W * 0.32, y0 + Hh + Rf * 0.95],
+      [x0 + W * 0.18, y0 + Hh + Rf * 0.95], [x0 + W * 0.18, ry(x0 + W * 0.18)], [x0, y0 + Hh + Rf], [x0 - W / 2, y0 + Hh]]);
+  };
+  const church = (u, wd, h, tw, th, spire) => {
+    const x0 = u * U, W = wd * H, T = tw * H, Y = y0 + h * H;
+    poly([[x0 - W / 2, y0], [x0 + W / 2, y0], [x0 + W / 2, Y], [x0 + T / 2, Y + 0.05 * H], [x0 + T / 2, Y + th * H], [x0, Y + (th + spire) * H],
+      [x0 - T / 2, Y + th * H], [x0 - T / 2, Y + 0.05 * H], [x0 - W / 2, Y]]);
+  };
+  // An original deer, standing, facing +x, 1 tall to its antler tips.
+  const DEER = [[0, 0.5], [-0.04, 0.46], [0, 0.42], [0.02, 0.3], [0.03, 0], [0.08, 0], [0.08, 0.28], [0.12, 0.3], [0.14, 0], [0.18, 0], [0.18, 0.32],
+    [0.46, 0.32], [0.48, 0], [0.52, 0], [0.53, 0.33], [0.56, 0], [0.6, 0], [0.59, 0.4], [0.64, 0.55], [0.74, 0.66], [0.8, 0.66], [0.8, 0.71],
+    [0.72, 0.77], [0.74, 0.88], [0.82, 0.98], [0.8, 1], [0.72, 0.9], [0.7, 0.98], [0.67, 0.97], [0.68, 0.88], [0.66, 0.8], [0.62, 0.83],
+    [0.63, 0.78], [0.56, 0.62], [0.48, 0.55], [0.1, 0.54]];
+  const deer = (u, h, flip) => { const x0 = u * U, S = h * H; poly(DEER.map(([a, b]) => [x0 + (flip ? -1 : 1) * (a - 0.4) * S, y0 + b * S])); };
+  const moon = (u, v, r) => {
+    const cx = u * U, cy = y0 + v * H, R = r * H;
+    out.push({bb: [cx - R, cy - R, cx + R, cy + R], f: (x, y) => Math.min(R - Math.hypot(x - cx, y - cy), Math.hypot(x - cx - 0.42 * R, y - cy - 0.18 * R) - 0.85 * R)});
+  };
+  const star = (u, v, r) => poly(starPts(u * U, y0 + v * H, r * H, r * H * 0.45, 5));
+  if (kind === 'forest') {
+    pine(-0.78, 0.5, 0.42); pine(-0.48, 0.78, 0.4); pine(-0.12, 0.58, 0.42); pine(0.22, 0.86, 0.4); pine(0.55, 0.62, 0.42); pine(0.8, 0.42, 0.42);
+    moon(0.42, 0.9, 0.08); star(-0.3, 0.92, 0.035); star(0.02, 0.98, 0.03);
+  } else if (kind === 'village') {
+    house(-0.72, 0.26, 0.22, 0.14); church(-0.3, 0.3, 0.3, 0.12, 0.28, 0.22); house(0.12, 0.3, 0.28, 0.16); house(0.5, 0.24, 0.2, 0.13);
+    pine(0.8, 0.4, 0.36); pine(-0.95, 0.34, 0.3);
+    moon(0.45, 0.82, 0.08); star(0.1, 0.9, 0.03); star(-0.6, 0.72, 0.03);
+  } else if (kind === 'deer') {
+    deer(-0.32, 0.68, false); deer(0.38, 0.54, true); pine(-0.85, 0.6, 0.36); pine(0.86, 0.48, 0.34); pine(0.05, 0.36, 0.3);
+    star(-0.1, 0.9, 0.035); star(0.3, 0.86, 0.03); moon(0.62, 0.78, 0.07);
+  } else {
+    // An old city: a wall with battlements, towers, a dome.
+    const xa = -0.92 * U, xb = 0.92 * U, wh = 0.2 * H, cw = 0.05 * H, P = [[xa, y0], [xb, y0], [xb, y0 + wh]];
+    for (let x = xb; x > xa + cw; x -= 2 * cw) P.push([x, y0 + wh + cw * 0.8], [x - cw, y0 + wh + cw * 0.8], [x - cw, y0 + wh], [x - 2 * cw, y0 + wh]);
+    P.push([xa, y0 + wh]);
+    poly(P);
+    const tower = (u, wd, h) => { const x0 = u * U, W = wd * H; poly([[x0 - W / 2, y0], [x0 + W / 2, y0], [x0 + W / 2, y0 + h * H], [x0 + W * 0.3, y0 + (h + 0.06) * H], [x0 - W * 0.3, y0 + (h + 0.06) * H], [x0 - W / 2, y0 + h * H]]); };
+    tower(-0.62, 0.16, 0.48); tower(0.62, 0.15, 0.42); tower(0.25, 0.1, 0.62);
+    const dx = -0.18 * U, dw = 0.36 * H;
+    poly([[dx - dw / 2, y0], [dx + dw / 2, y0], [dx + dw / 2, y0 + 0.36 * H], [dx - dw / 2, y0 + 0.36 * H]]);
+    out.push(discP(dx, y0 + 0.36 * H, dw * 0.42));
+    poly([[dx - 0.012 * H, y0 + 0.5 * H], [dx + 0.012 * H, y0 + 0.5 * H], [dx, y0 + 0.62 * H]]);
+    moon(0.55, 0.85, 0.07); star(-0.5, 0.86, 0.03);
+  }
+  return out;
+}
+
+// The whole frame: the design, a seat and a tab for each cup, and the tenon under each foot.
+function frameDesign() {
+  const K = cupDims(), cs = candleList(), d = SHAPES[p.shape](cs, K);
+  const prims = [...d.prims], cuts = [...(d.cuts || [])], post = [], w = p.armW;
+  // A shamash set apart hangs off the nearest candle on a bar of its own.
+  for (const c of cs) if (c.apart) {
+    const near = cs.filter(o => !o.apart).reduce((a, o) => Math.abs(o.x - c.x) < Math.abs(a.x - c.x) ? o : a);
+    if (!(c.y > 0)) c.y = near.y + riseBy();
+    prims.push(capP(near.x, near.y - PAD - 18, c.x, c.y - PAD - 6, w), capP(c.x, c.y - PAD - 6, c.x, c.y - PAD + 1, w));
+  }
+  for (const c of cs) {
+    prims.push(rectP(c.x - K.sw / 2, c.y - PAD, c.x + K.sw / 2, c.y));
+    post.push(rectP(c.x - K.Wt / 2, c.y - 0.5, c.x + K.Wt / 2, c.y + K.ht));
+  }
+  // Below the base top only the tenons go on.
+  const Df = p.Hb - FLOOR - 0.6;
+  let bb = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const pr of prims) bb = [Math.min(bb[0], pr.bb[0]), Math.min(bb[1], pr.bb[1]), Math.max(bb[2], pr.bb[2]), Math.max(bb[3], pr.bb[3])];
+  cuts.push(rectP(bb[0] - 5, bb[1] - 5, bb[2] + 5, 0));
+  const feet = d.feet.map(f => ({...f, tw: f.w >= 20 ? Math.min(f.w - 8, 56) : f.w}));
+  for (const f of feet) post.push(rectP(f.x - f.tw / 2, -Df, f.x + f.tw / 2, 0.6));
+  for (const pr of post) bb = [Math.min(bb[0], pr.bb[0]), Math.min(bb[1], pr.bb[1]), Math.max(bb[2], pr.bb[2]), Math.max(bb[3], pr.bb[3])];
+  bb = [bb[0] - 1, Math.max(bb[1], -Df) - 1, bb[2] + 1, bb[3] + 1];
+  const extra = d.decor;
+  const decor = (x, y, so, c) => {
+    if (p.eng === 'none' || y < 1) return 0;
+    let g = 0;
+    if (p.eng === 'outline') g = ramp(0.45 - Math.abs(so - INSET), c);
+    else if (p.eng === 'lines') { const u = (((x - y) * Math.SQRT1_2) % 3 + 3) % 3; g = ramp(0.45 - Math.abs(u - 1.5), c) * ramp(so - 1.6, c); }
+    else if (p.eng === 'dots') {
+      const row = Math.round(y / 4.33), xo = (((row % 2) + 2) % 2) * 2.5, col = Math.round((x - xo) / 5);
+      g = ramp(1.1 - Math.hypot(x - xo - col * 5, y - row * 4.33), c) * ramp(so - 2.6, c);
+    }
+    if (extra) g = Math.max(g, extra(x, y, so, c));
+    return g;
+  };
+  const T = p.T;
+  const obj = {prims, cuts, post, bb, R: 6, keep: {x: [], y: []},
+    height: (x, y, s, so, c) => {
+      let h = T * ramp(s, c);
+      if (so > 1 && h > 0) h -= p.engD * decor(x, y, so, c) * ramp(so - 1, c);
+      return h;
+    }};
+  for (const c of cs) { obj.keep.x.push([c.x - K.sw / 2, c.x + K.sw / 2]); obj.keep.y.push([c.y - PAD, c.y + K.ht]); }
+  for (const f of feet) obj.keep.x.push([f.x - f.w / 2, f.x + f.w / 2]);
+  obj.keep.y.push([-Df, 6]);
+  return {obj, cands: cs, feet, K, Df};
+}
+
+// The bases: one under each foot, or a long plinth under them all, each with a slot for its foot.
+function baseDesigns(feet, frameW, frameH) {
+  const pct = p.baseP / 100, Hb = p.Hb, two = feet.length > 1, out = [];
+  const pocket = f => ({hx: (f.tw + p.jfit + 2 * FINE) / 2, hy: (p.T + p.jfit + FINE) / 2});
+  const make = (cx, outline, across, pockets, kind) => {
+    const bw = clamp(across * 0.1, 5, 10), Rmid = across / 2 - 5 - bw / 2;
+    const N = Math.max(6, Math.round(2 * Math.PI * Math.max(Rmid, 5) / (bw * 1.7))), lam = kind === 'plinth' ? bw * 1.7 : 2 * Math.PI * Math.max(Rmid, 5) / N;
+    const starF = polySd(starPts(0, 0, bw * 0.42, bw * 0.42 / Math.sqrt(3), 6));
+    const decor = (x, y, so, c) => {
+      const v = so - 5 - bw / 2;
+      if (Math.abs(v) > bw / 2 + 1) return 0;
+      const u = kind === 'plinth' ? x : Math.atan2(y, x) * Math.max(Rmid, 5), du = ((u % lam) + lam) % lam - lam / 2;
+      switch (p.beng) {
+        case 'border': return Math.max(ramp(0.45 - Math.abs(v + bw / 2 - 0.5), c), ramp(0.45 - Math.abs(v - bw / 2 + 0.5), c));
+        case 'dots': return ramp(bw * 0.22 - Math.hypot(du, v), c);
+        case 'waves': return ramp(0.45 - Math.abs(v - bw * 0.3 * Math.sin(2 * Math.PI * u / lam)), c);
+        case 'stars': return ramp(starF(du, v), c);
+      }
+      return 0;
+    };
+    const ox = outline.bb;
+    const obj = {prims: [outline], cuts: [], bb: [ox[0] - 1, ox[1] - 1, ox[2] + 1, ox[3] + 1], R: 8, keep: {x: [], y: []},
+      height: (x, y, s, so, c) => {
+        const r = ramp(s, c);
+        if (r <= 0) return 0;
+        let h = r * Math.min(Hb, Hb - CH + Math.max(s, 0));
+        if (p.beng !== 'none' && so > 4) h -= p.engD * decor(x, y, so, c);
+        for (const pk of pockets) { const ps = rectSd(pk.x - pk.hx, -pk.hy, pk.x + pk.hx, pk.hy, x, y); if (ps > -c) h -= (h - FLOOR) * ramp(ps, c); }
+        return h;
+      }};
+    for (const pk of pockets) obj.keep.x.push([pk.x - pk.hx - 4, pk.x + pk.hx + 4]);
+    out.push({obj, cx, across});
+  };
+  if (p.base === 'plinth') {
+    let xa = Math.min(...feet.map(f => f.x - f.w / 2)) - 16, xb = Math.max(...feet.map(f => f.x + f.w / 2)) + 16;
+    if (!two) { const L = Math.max(xb - xa, frameW * 0.6); xa = -L / 2; xb = L / 2; }
+    const cx = (xa + xb) / 2, L = (xb - xa) * (two ? 1 : pct), dp = Math.max(clamp(two ? 0.2 * frameW : Math.max(0.2 * frameW, 0.48 * (frameH + 30)), 50, two ? 110 : 230) * pct, p.T + 30), r = 8;
+    const outline = {bb: [-L / 2, -dp / 2, L / 2, dp / 2], f: (x, y) => rectSd(-L / 2 + r, -dp / 2 + r, L / 2 - r, dp / 2 - r, x, y) + r};
+    make(cx, outline, dp, feet.map(f => ({x: f.x - cx, ...pocket(f)})), 'plinth');
+  } else for (const f of feet) {
+    const across = Math.max((two ? clamp(0.25 * frameW, 50, 120) : clamp(Math.max(0.42 * frameW, 0.48 * (frameH + 30)), 70, 230)) * pct, f.tw + 26, p.T + 30);
+    let outline;
+    if (p.base === 'round') outline = discP(0, 0, across / 2);
+    else if (p.base === 'hex') { const R = across / Math.sqrt(3); outline = polyP(Array.from({length: 6}, (_, q) => [R * Math.cos(q * Math.PI / 3), R * Math.sin(q * Math.PI / 3)])); }
+    else { const r = 6, a = across / 2; outline = {bb: [-a, -a, a, a], f: (x, y) => rectSd(-a + r, -a + r, a - r, a - r, x, y) + r}; }
+    make(f.x, outline, across, [{x: 0, ...pocket(f)}], p.base);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+const transform = (sheets, fn) => sheets.map(s => {
+  const pos = new Float32Array(s.pos);
+  for (let k = 0; k < pos.length; k += 3) { const q = fn(pos[k], pos[k + 1], pos[k + 2]); pos[k] = q[0]; pos[k + 1] = q[1]; pos[k + 2] = q[2]; }
+  return {...s, pos};
+});
+
+function build(preview) {
+  const t0 = performance.now(), problems = [];
+  const bed = printer.bed || [256, 256];
+  const {obj, cands, feet, K, Df} = frameDesign();
+  const fW = obj.bb[2] - obj.bb[0], fH = obj.bb[3];
+  const area = fW * (obj.bb[3] - obj.bb[1]);
+  const c = preview ? Math.max(0.45, Math.sqrt(area / 250000)) : (TEST_STEP || FINE);
+  const plan = planSplit(obj, bed), frame = buildPieces(obj, plan, c);
+  const bases = baseDesigns(feet, fW, fH).map(b => {
+    const bp = planSplit(b.obj, bed);
+    return {...b, plan: bp, pieces: buildPieces(b.obj, bp, preview ? Math.max(0.6, b.across / 300) : (TEST_STEP || FINE))};
+  });
+  const cup = cupSheets(K, preview);
+  const c1 = hexColour(p.c1), c2 = hexColour(p.c2), look = [], objects = [];
+  const pieceName = (what, k, n) => n > 1 ? `${what}, part ${k + 1} of ${n}` : what;
+  if (preview) {
+    if (p.view === 'assembled') {
+      for (const pc of frame) look.push({sheets: transform([pc.sheet], (x, y, z) => [x, p.T / 2 - z, y + p.Hb]), colour: c1});
+      for (const b of bases) for (const pc of b.pieces) look.push({sheets: Lamp.moved([pc.sheet], b.cx), colour: c1});
+      for (const cd of cands) look.push({sheets: Lamp.moved(cup.sheets, cd.x, 0, cd.y + p.Hb), colour: c2});
+    } else {
+      let y = obj.bb[1] - 12;
+      frame.forEach(pc => look.push({sheets: Lamp.moved([pc.sheet], pc.ix * 14, pc.iy * 14), colour: c1}));
+      let x = obj.bb[0];
+      for (const b of bases) for (const pc of b.pieces) {
+        const w = pc.hi[0] - pc.lo[0] + 4;
+        look.push({sheets: Lamp.moved([pc.sheet], x - pc.lo[0] + pc.ix * 14, y - pc.hi[1], 0), colour: c1});
+        x += w + 12;
+      }
+      y -= Math.max(...bases.map(b => b.across), 40) + 16;
+      const step = 2 * K.Rmax + 6;
+      cands.forEach((cd, k) => look.push({sheets: Lamp.moved(cup.sheets, obj.bb[0] + K.Rmax + k * step, y - K.Rmax, 0), colour: c2}));
+    }
+  } else {
+    // Parts that only fit the bed turned a quarter turn are added turned.
+    const laid = pc => {
+      const w = pc.hi[0] - pc.lo[0], h = pc.hi[1] - pc.lo[1];
+      return w <= bed[0] && h <= bed[1] ? [pc.sheet] : transform([pc.sheet], (x, y, z) => [-y, x, z]);
+    };
+    frame.forEach((pc, k) => objects.push({name: pieceName('Menorah frame', k, frame.length), parts: [{name: 'Frame', sheets: laid(pc)}]}));
+    bases.forEach((b, n) => b.pieces.forEach((pc, k) => objects.push({name: pieceName(bases.length > 1 ? `Base ${n + 1}` : 'Base', k, b.pieces.length), parts: [{name: 'Base', sheets: laid(pc)}]})));
+    let n = 0;
+    for (const cd of cands) objects.push({name: cd.sham ? 'Shamash cup' : `Cup ${++n}`, parts: [{name: 'Cup', sheets: cup.sheets}]});
+  }
+  // What might go wrong.
+  for (const pc of [...frame, ...bases.flatMap(b => b.pieces)])
+    if (!fitsBed(pc.hi[0] - pc.lo[0], pc.hi[1] - pc.lo[1], bed)) { problems.push(`A part is still bigger than your ${bed[0]} × ${bed[1]} mm bed, even split; make the spacing or height smaller.`); break; }
+  const butts = plan.butts + bases.reduce((a, b) => a + b.plan.butts, 0);
+  if (butts) problems.push(`${butts} of the joints between parts ${butts > 1 ? 'are' : 'is'} too narrow for a peg; glue ${butts > 1 ? 'them' : 'it'} flat face to flat face, on a flat table.`);
+  const sorted = cands.filter(cd => !cd.apart).map(cd => cd.x).sort((u, v) => u - v);
+  let closest = Infinity;
+  for (let k = 1; k < sorted.length; ++k) closest = Math.min(closest, sorted[k] - sorted[k - 1]);
+  if (closest < 2 * K.Rmax + 1.5) problems.push(`The cups are ${(2 * K.Rmax).toFixed(0)} mm across but only ${closest.toFixed(0)} mm apart; make the spacing bigger.`);
+  if (p.drip !== 'none' && closest < 2 * K.Rmax + 1.5) {}
+  const span = Math.max(...bases.map(b => b.across)) / 2, tall = fH + p.Hb + cup.height;
+  if (feet.length === 1 && span < 0.2 * tall) problems.push(`The base is small for a menorah ${tall.toFixed(0)} mm tall and may tip forwards; make the base bigger.`);
+  if (p.T < 6 && fH > 150) problems.push('A frame under 6 mm thick is springy this tall; make it thicker.');
+  const nParts = frame.length + bases.reduce((a, b) => a + b.pieces.length, 0);
+  const note = `${p.kind === 'hanukkah' ? 'Menorah' : 'Candle bridge'} ${fW.toFixed(0)} × ${(fH + p.Hb + cup.height).toFixed(0)} mm with its cups · `
+    + `frame in ${frame.length} part${frame.length > 1 ? 's' : ''}${plan.pegs ? ` with ${plan.pegs} peg${plan.pegs > 1 ? 's' : ''}` : ''} · ${bases.length > 1 ? `${bases.length} bases` : 'base'} · `
+    + `${cands.length} cups for ${(p.dia).toFixed(1)} mm candles, ${(2 * K.Rmax).toFixed(0)} mm across · ${nParts + cands.length} pieces`
+    + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
+  return {look, objects, problems, note, frame, bases, plan};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const viewer = new StudioViewer($('canvas'));
+viewer.pitch = 0.22; viewer.yaw = -1.38; viewer.zoom = 0.95;
+const sliders = {}, rows = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(+range.min, Math.min(+range.max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; rows[key] = row; set(p[key]);
+  return row;
+}
+const seg = (attr, set) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { set(b.dataset[attr]); update(); }; };
+const setP = (k, v) => { p[k] = v; if (sliders[k]) sliders[k](v); };
+seg('kind', v => { p.kind = v; p.rise = v === 'hanukkah' ? 'level' : 'peak'; });
+seg('sham', v => p.sham = v);
+seg('n', v => setP('n', +v));
+seg('candle', v => { p.candle = v; const C = CANDLES[v]; for (const k of ['dia', 'depth', 's', 'Y', 'T']) setP(k, C[k]); });
+seg('cup', v => p.cup = v); seg('drip', v => p.drip = v); seg('arm', v => p.arm = v); seg('scene', v => p.scene = v); seg('rise', v => p.rise = v);
+seg('shape', v => {
+  const was = isArch();
+  p.shape = v;
+  if (isArch() && !was) p.base = 'plinth';
+  else if (!isArch() && was && p.base === 'plinth') p.base = 'hex';
+});
+seg('eng', v => p.eng = v); seg('base', v => p.base = v); seg('beng', v => p.beng = v); seg('view', v => p.view = v);
+slider($('countSliders'), 'n', 'Candles', 3, 12, 1);
+const cs_ = $('candleSliders');
+slider(cs_, 'dia', 'Candle, mm', 8, 45, 0.1);
+slider(cs_, 'fit', 'Fit, mm', 0, 1.5, 0.05);
+slider(cs_, 'depth', 'Cup depth, mm', 5, 40, 1);
+const ss = $('shapeSliders');
+slider(ss, 's', 'Spacing, mm', 16, 90, 1);
+slider(ss, 'Y', 'Height, mm', 70, 320, 1);
+slider(ss, 'armW', 'Arm width, mm', 5, 24, 0.5);
+slider(ss, 'T', 'Thickness, mm', 5, 16, 0.5);
+slider($('engSliders'), 'engD', 'Depth, mm', 0.4, 2, 0.1);
+const bs = $('baseSliders');
+slider(bs, 'baseP', 'Size, %', 60, 160, 1);
+slider(bs, 'Hb', 'Height, mm', 10, 30, 1);
+slider($('fitSliders'), 'jfit', 'Joints, mm', 0, 0.6, 0.05);
+for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update(); };
+
+let timer = 0;
+function update() {
+  const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
+  for (const k of ['kind', 'sham', 'n', 'candle', 'cup', 'drip', 'shape', 'arm', 'scene', 'rise', 'eng', 'base', 'beng', 'view']) on(k, p[k]);
+  const han = p.kind === 'hanukkah';
+  $('shamSeg').classList.toggle('hidden', !han);
+  $('countRow').classList.toggle('hidden', han);
+  $('armSeg').classList.toggle('hidden', p.shape !== 'arms');
+  $('sceneSeg').classList.toggle('hidden', p.shape !== 'scene');
+  $('riseSeg').classList.toggle('hidden', isArch() || p.shape === 'star');
+  rows.armW.classList.toggle('hidden', false);
+  $('candleTip').textContent = CANDLES[p.candle].tip;
+  $('shapeTip').textContent = han && (isArch() || p.rise === 'peak')
+    ? 'On this shape the eight lights stand at different heights. Many keep them all in one row at one height; choose a classic shape and All one height for that.'
+    : p.shape === 'star' ? 'The candles stand along the top edges of the star, the shamash on its top point. The star is as big as the candles need.'
+    : isArch() ? 'Arches stand on two feet; a long plinth joins them.' : '';
+  const split = lastBuilt && (lastBuilt.frame.length > 1 || lastBuilt.bases.some(b => b.pieces.length > 1));
+  $('steps').innerHTML = [
+    '<b>Print the frame flat, front face up, with no supports.</b> The engraving is on top, so it prints crisp.',
+    ...(split ? ['<b>Join the parts</b> on a flat table: press each round peg into its socket, with a drop of superglue, and let it set flat.'] : []),
+    `<b>Print the ${p.base === 'plinth' ? 'plinth' : 'base'}</b> top up, and push the foot of the frame into its slot. A drop of glue makes it for good.`,
+    '<b>Print the cups standing up</b>, slot down, with no supports; the roof of the slot and every flare are at 45°. Push one onto each tab on top of the frame.',
+    `<b>Candles:</b> ${p.candle === 'led' ? 'push the bulbs in; LED candles are the safe choice for plastic.' : 'plastic softens and burns near a flame. Print in PETG or ASA rather than PLA, keep the flames clear of the frame, use the drip tray, and never leave lit candles alone. LED candles are safest.'}`,
+  ].map(s => `<li>${s}</li>`).join('');
+  clearTimeout(timer);
+  timer = setTimeout(render, 80);
+}
+let lastBuilt = null;
+function render() {
+  let built;
+  try { built = build(true); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  const firstSplit = !lastBuilt;
+  lastBuilt = built;
+  if (p.view === 'printed') { viewer.pitch = 1.05; } else if (viewer.pitch > 0.9) viewer.pitch = 0.22;
+  viewer.show(built.look, false, false, false);
+  $('problem').innerHTML = built.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !built.problems.length);
+  $('facts').textContent = built.note;
+  if (firstSplit) update();
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const built = build(false), first = built.objects[0];
+  if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
