@@ -629,6 +629,8 @@ public:
      * -2: send all gcode to target machine */
     int send_gcode(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
     void send_gcode_legacy(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
+    // Elslicer: the same with nothing asked, for Phone Remote; the error, or empty when it was handed to the upload queue.
+    std::string send_gcode_unattended(int plate_idx, bool bed_clear);
     int export_config_3mf(int plate_idx = -1, Export3mfProgressFn proFn = nullptr);
     //BBS jump to nonitor after print job finished
     void send_calibration_job_finished(wxCommandEvent &evt);

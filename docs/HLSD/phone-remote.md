@@ -36,7 +36,7 @@ The printer report is cut to a fixed list of fields (`PRINTER_FIELDS`) before it
 | `makers` / `maker_open` | Uploads the maker's folder once per version and returns what the page needs at start: `maker_printer_info()` and the maker's store. |
 | `maker_add` | Fetches the page's add message and runs `add_maker_objects()`, the same code as the maker window. |
 | `store_set` | Saves a value in the maker's store. |
-| `send` | Not available from the phone. The Flashforge send dialog asks for choices on the Mac. |
+| `send` | `Plater::send_gcode_unattended`: the Print button's path, with `UnattendedSend` set. The pre-print checks ask nothing, the Flashforge send window's choices come from `FlashforgePrintHostSendDialog::automatic_choices` (last options, and each filament on the slot the window would pick), and errors go back to the phone. If the printer still shows the last print as finished, the reply asks the phone whether the bed is clear, and the phone sends again with `bed_clear`. |
 
 ## Makers on the phone
 

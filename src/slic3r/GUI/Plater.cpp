@@ -21551,9 +21551,21 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
     if (! physical_printer_config || p->model.objects.empty())
         return;
 
+    // Elslicer: from Phone Remote no one is at the Mac, so errors go back to the phone instead.
+    UnattendedSend *phone = unattended_send();
+    const auto      fail  = [this, phone](const wxString &message, bool monospaced = false) {
+        if (phone != nullptr)
+            phone->error = into_u8(message);
+        else
+            show_error(this, message, monospaced);
+    };
+
     PrintHostJob upload_job(physical_printer_config);
-    if (upload_job.empty())
+    if (upload_job.empty()) {
+        if (phone != nullptr)
+            phone->error = _u8L("No printer connection is set up for the printer selected in Elslicer.");
         return;
+    }
     // Elslicer: continuing a paused print with changed settings. Past prints' tips don't apply mid-print.
     const bool continuing = print_continuation_waiting();
     if (!support_check_before_print() || (!continuing && !journal_check_before_print()) || !printer_ready_check_before_print())
@@ -21580,10 +21592,10 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
             into_path(this->p->get_project_filename(".3mf")));
     } catch (const Slic3r::PlaceholderParserError& ex) {
         // Show the error with monospaced font.
-        show_error(this, ex.what(), true);
+        fail(ex.what(), true);
         return;
     } catch (const std::exception& ex) {
-        show_error(this, ex.what(), false);
+        fail(ex.what());
         return;
     }
     default_output_file = fs::path(Slic3r::fold_utf8_to_ascii(default_output_file.string()));
@@ -21607,7 +21619,7 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
         try {
             upload_job.printhost->get_storage(storage_paths, storage_names);
         } catch (const Slic3r::IOError& ex) {
-            show_error(this, ex.what(), false);
+            fail(ex.what());
             return;
         }
     }
@@ -21624,6 +21636,7 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                                           ff_code_opt != nullptr && !ff_code_opt->value.empty();
 
         std::unique_ptr<PrintHostSendDialog> pDlg;
+        std::map<std::string, std::string>   unattended_info;
         if (host_type == htElegooLink) {
             pDlg = std::make_unique<ElegooPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
                                                                storage_paths, storage_names,
@@ -21636,7 +21649,7 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
         } else if (flashforge_local_api) {
             auto* flashforge_host = dynamic_cast<Flashforge*>(upload_job.printhost.get());
             if (flashforge_host == nullptr) {
-                show_error(this, _L("Flashforge host is not available."), false);
+                fail(_L("Flashforge host is not available."));
                 return;
             }
 
@@ -21646,7 +21659,7 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                 wxBusyCursor wait;
                 wxString     msg;
                 if (!flashforge_host->fetch_material_slots(slots, &supports_material_station, msg)) {
-                    show_error(this, msg.empty() ? _L("Unable to log in to the Flashforge printer.") : msg, false);
+                    fail(msg.empty() ? _L("Unable to log in to the Flashforge printer.") : msg);
                     return;
                 }
             }
@@ -21701,6 +21714,16 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                 enrich_project_filaments(project_filaments);
             release_PlateData_list(plate_data_list);
 
+            if (phone != nullptr) {
+                // The choices the send window would make with no one to ask.
+                std::string error;
+                unattended_info = FlashforgePrintHostSendDialog::automatic_choices(slots, project_filaments, supports_material_station,
+                                                                                    cfg.opt_bool("manual_filament_change"), error);
+                if (!error.empty()) {
+                    phone->error = error;
+                    return;
+                }
+            } else
             pDlg = std::make_unique<FlashforgePrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
                                                                    storage_paths, storage_names,
                                                                    config->get_bool("open_device_tab_post_upload"),
@@ -21709,11 +21732,24 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                                                                    std::move(slots),
                                                                    project_filaments,
                                                                    cfg.opt_bool("manual_filament_change"));
+        } else if (phone != nullptr) {
+            phone->error = _u8L("Sending from the phone works only with a Flashforge printer connected over the network.");
+            return;
         } else {
             pDlg = std::make_unique<PrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
                                                          storage_paths, storage_names, config->get_bool("open_device_tab_post_upload"));
         }
 
+        if (phone != nullptr) {
+            // As the send window fills it in: the folder last used, the file's own name, and print straight away.
+            std::string folder = config->get("recent", "printhost_path");
+            if (!folder.empty() && folder.back() != '/')
+                folder += '/';
+            upload_job.switch_to_device_tab      = false;
+            upload_job.upload_data.upload_path   = fs::path(folder + default_output_file.filename().string());
+            upload_job.upload_data.post_action   = PrintHostPostUploadAction::StartPrint;
+            upload_job.upload_data.extended_info = unattended_info;
+        } else {
         pDlg->init();
         if (pDlg->ShowModal() != wxID_OK) {
             return;
@@ -21727,23 +21763,24 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
         upload_job.upload_data.group       = pDlg->group();
         upload_job.upload_data.storage     = pDlg->storage();
         upload_job.upload_data.extended_info = pDlg->extendedInfo();
+        }
         if (continuing) {
             // Only the Flashforge network upload knows how to continue; anything else would start the print over on top of the part.
             const auto *ff_serial = physical_printer_config->option<ConfigOptionString>("flashforge_serial_number");
             if (dynamic_cast<Flashforge *>(upload_job.printhost.get()) == nullptr || ff_serial == nullptr || ff_serial->value.empty()) {
                 take_print_continuation();
-                show_error(this, _L("Continuing a paused print works only with a Flashforge printer connected over the network."), false);
+                fail(_L("Continuing a paused print works only with a Flashforge printer connected over the network."));
                 return;
             }
             if (use_3mf || upload_job.upload_data.post_action != PrintHostPostUploadAction::StartPrint) {
-                show_error(this, _L("To continue the paused print, choose to start printing straight away."), false);
+                fail(_L("To continue the paused print, choose to start printing straight away."));
                 return;
             }
             for (const auto &[key, value] : take_print_continuation())
                 upload_job.upload_data.extended_info[key] = value;
         }
         if (upload_job.upload_data.post_action == PrintHostPostUploadAction::StartPrint)
-            journal_print_sent(pDlg->filename().string(), p->model.objects.front()->name);
+            journal_print_sent(upload_job.upload_data.upload_path.string(), p->model.objects.front()->name);
         // Orca: gcode inside a .gcode.3mf is index-coded (Metadata/plate_<N>.gcode) and a bundle may
         // carry several of them, so the upload must name which plate to print via a 1-based plateindex.
         // Even a single-plate bundle needs it, since its gcode entry is still indexed. The host upload
@@ -21767,8 +21804,7 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
         const int result = send_gcode(resolved_plate_idx, nullptr);
 
         if (result < 0) {
-            wxString msg = _L("Abnormal print file data. Please slice again");
-            show_error(this, msg, false);
+            fail(_L("Abnormal print file data. Please slice again"));
             return;
         }
 
@@ -21777,6 +21813,24 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
 
     p->export_gcode(fs::path(), false, std::move(upload_job));
 }
+// Elslicer: sends a plate the way the Print button does, for Phone Remote: nothing is asked, and the error comes back
+// ("bed_not_clear" when the printer is waiting to be told the bed is empty and bed_clear is false). Empty when the
+// print was handed to the upload queue.
+std::string Plater::send_gcode_unattended(int plate_idx, bool bed_clear)
+{
+    UnattendedSend phone;
+    phone.bed_clear  = bed_clear;
+    unattended_send() = &phone;
+    try {
+        send_gcode_legacy(plate_idx);
+    } catch (...) {
+        unattended_send() = nullptr;
+        throw;
+    }
+    unattended_send() = nullptr;
+    return phone.error;
+}
+
 int Plater::send_gcode(int plate_idx, Export3mfProgressFn proFn)
 {
     int result = 0;

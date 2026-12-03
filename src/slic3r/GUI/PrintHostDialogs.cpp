@@ -942,6 +942,59 @@ std::map<std::string, std::string> FlashforgePrintHostSendDialog::extendedInfo()
     };
 }
 
+std::map<std::string, std::string> FlashforgePrintHostSendDialog::automatic_choices(const std::vector<Slic3r::FlashforgeMaterialSlot>& slots,
+                                                                                   const std::vector<FilamentInfo>& project_filaments,
+                                                                                   bool supports_material_station, bool manual_filament_change,
+                                                                                   std::string& error)
+{
+    // The same keys and defaults as init().
+    const AppConfig*  config  = wxGetApp().app_config;
+    const std::string leveling = config->get("recent", "flashforge_leveling_before_print");
+    const bool        use_ifs  = supports_material_station && !manual_filament_change;
+    if (!use_ifs && project_filaments.size() > 1 && !manual_filament_change) {
+        error = _u8L("This plate uses multiple materials. Enable IFS and assign each tool to a printer slot.");
+        return {};
+    }
+
+    json mappings = json::array();
+    if (use_ifs)
+        for (const FilamentInfo& filament : project_filaments) {
+            if (filament.id < 0)
+                continue;
+            // As auto_assign_mappings: the same material, then the slot of the filament's own number, then the closest colour.
+            const Slic3r::FlashforgeMaterialSlot* best = nullptr;
+            std::tuple<bool, bool, long long>     best_rank;
+            for (const auto& slot : slots) {
+                if (!slot.has_filament || !slot_matches_filament(slot, filament))
+                    continue;
+                const bool same = normalize_material(slot.material_name) == normalize_material(filament.type);
+                const std::tuple<bool, bool, long long> rank(!same, slot.slot_id != filament.id + 1,
+                                                             color_distance_sq(to_wx_colour(filament.color), to_wx_colour(slot.material_color)));
+                if (best == nullptr || rank < best_rank) {
+                    best      = &slot;
+                    best_rank = rank;
+                }
+            }
+            if (best == nullptr) {
+                error = format(_u8L("No loaded slot holds %1% for filament %2%."), filament.type, filament.id + 1);
+                return {};
+            }
+            mappings.push_back({{"toolId", filament.id},
+                                {"slotId", best->slot_id},
+                                {"materialName", best->material_name},
+                                {"toolMaterialColor", filament.color},
+                                {"slotMaterialColor", best->material_color}});
+        }
+
+    return {{"levelingBeforePrint", leveling.empty() || leveling == "1" ? "1" : "0"},
+            {"flowCalibration", config->get("recent", "flashforge_flow_calibration") == "1" ? "1" : "0"},
+            {"firstLayerInspection", config->get("recent", "flashforge_first_layer_inspection") == "1" ? "1" : "0"},
+            {"timeLapseVideo", config->get("recent", "flashforge_timelapse_video") == "1" ? "1" : "0"},
+            {"useMatlStation", use_ifs ? "1" : "0"},
+            {"gcodeToolCnt", std::to_string(mappings.size())},
+            {"materialMappings", mappings.dump()}};
+}
+
 void FlashforgePrintHostSendDialog::load_slots()
 {
     m_slots.clear();
@@ -1064,7 +1117,7 @@ void FlashforgePrintHostSendDialog::refresh_mapping_card(MappingRow& row)
 
     const auto* filament = find_filament_by_tool_id(row.tool_id);
     card->set_enable_mapping(m_use_material_station);
-    card->update_popup_slots(m_slots, [this, filament](const FlashforgeMaterialSlot& slot) {
+    card->update_popup_slots(m_slots, [filament](const FlashforgeMaterialSlot& slot) {
         return filament != nullptr && slot_matches_filament(slot, *filament);
     });
 
@@ -1109,7 +1162,7 @@ const FilamentInfo* FlashforgePrintHostSendDialog::find_filament_by_tool_id(int 
     return filament_it == m_project_filaments.end() ? nullptr : &(*filament_it);
 }
 
-bool FlashforgePrintHostSendDialog::slot_matches_filament(const Slic3r::FlashforgeMaterialSlot& slot, const FilamentInfo& filament) const
+bool FlashforgePrintHostSendDialog::slot_matches_filament(const Slic3r::FlashforgeMaterialSlot& slot, const FilamentInfo& filament)
 {
     if (!slot.has_filament)
         return false;
@@ -1155,7 +1208,7 @@ bool FlashforgePrintHostSendDialog::validate_before_close()
     return true;
 }
 
-std::string FlashforgePrintHostSendDialog::normalize_material(const std::string& material) const
+std::string FlashforgePrintHostSendDialog::normalize_material(const std::string& material)
 {
     std::string normalized = boost::to_upper_copy(material);
     normalized.erase(std::remove_if(normalized.begin(), normalized.end(), [](unsigned char ch) { return !std::isalnum(ch); }), normalized.end());
@@ -1190,7 +1243,7 @@ std::string FlashforgePrintHostSendDialog::normalize_material(const std::string&
     return normalized;
 }
 
-wxColour FlashforgePrintHostSendDialog::to_wx_colour(const std::string& color) const
+wxColour FlashforgePrintHostSendDialog::to_wx_colour(const std::string& color)
 {
     wxColour wx_color(from_u8(color));
     if (wx_color.IsOk())

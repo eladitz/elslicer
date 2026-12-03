@@ -360,7 +360,7 @@ private:
         else if (type == "slice")
             slice(command);
         else if (type == "send")
-            done(command, false, "Sending to the printer from the phone isn't ready yet. Press Print in Elslicer for now.");
+            send(command);
         else if (type == "load")
             load(command);
         else if (type == "makers")
@@ -465,6 +465,25 @@ private:
         wxPostEvent(plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_PLATE));
         m_state_dirty = true;
         done(command, true);
+    }
+
+    // Sends a plate as the Print button does, with the send window's choices made automatically. The phone asked
+    // first; if the printer still shows the last print as finished, it asks whether the bed is clear and sends again.
+    void send(const json &command)
+    {
+        Plater   *plater = wxGetApp().plater();
+        const int index  = command.value("plate", plater->get_partplate_list().get_curr_plate_index());
+        if (index < 0 || index >= plater->get_partplate_list().get_plate_count())
+            return done(command, false, "There's no such plate.");
+        if (plater->get_partplate_list().get_plate(index)->empty())
+            return done(command, false, "That plate is empty.");
+        plater->select_plate(index);
+        const std::string error = plater->send_gcode_unattended(index, command.value("bed_clear", false));
+        m_state_dirty  = true;
+        m_last_printer = 0;
+        if (error == "bed_not_clear")
+            return done(command, false, "The printer still shows the last print as finished.", {{"ask", "bed_clear"}});
+        done(command, error.empty(), error);
     }
 
     void load(const json &command)

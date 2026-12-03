@@ -242,6 +242,14 @@ public:
     virtual void EndModal(int ret) override;
     virtual std::map<std::string, std::string> extendedInfo() const override;
 
+    // Elslicer: what the dialog would send with no one to ask, as when a print is sent from Phone Remote: the options
+    // last chosen here, and each filament on the loaded slot the dialog would pick first. Empty with error set when
+    // the dialog would refuse to send (several materials without the material station, a filament no slot holds).
+    static std::map<std::string, std::string> automatic_choices(const std::vector<Slic3r::FlashforgeMaterialSlot>& slots,
+                                                                const std::vector<FilamentInfo>& project_filaments,
+                                                                bool supports_material_station, bool manual_filament_change,
+                                                                std::string& error);
+
 private:
     struct MappingRow {
         int       tool_id {-1};
@@ -256,10 +264,10 @@ private:
     void sync_mapping_section_visibility();
     const Slic3r::FlashforgeMaterialSlot* find_slot_by_id(const std::string& slot_id_text) const;
     const FilamentInfo* find_filament_by_tool_id(int tool_id) const;
-    bool slot_matches_filament(const Slic3r::FlashforgeMaterialSlot& slot, const FilamentInfo& filament) const;
+    static bool slot_matches_filament(const Slic3r::FlashforgeMaterialSlot& slot, const FilamentInfo& filament);
     bool validate_before_close();
-    std::string normalize_material(const std::string& material) const;
-    wxColour to_wx_colour(const std::string& color) const;
+    static std::string normalize_material(const std::string& material);
+    static wxColour to_wx_colour(const std::string& color);
 
 private:
     const Slic3r::Flashforge*        m_host {nullptr};

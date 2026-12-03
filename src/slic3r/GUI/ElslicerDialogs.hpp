@@ -109,6 +109,14 @@ bool print_continuation_waiting();
 std::map<std::string, std::string> take_print_continuation();
 // A print was just sent to the printer with these settings.
 void journal_print_sent(const std::string &file, const std::string &model_name);
+// Set while Phone Remote sends a print: the checks before printing ask nothing, and the send keeps its error here
+// instead of showing it. bed_clear says the phone was told the bed is empty, so a finished print may be cleared.
+struct UnattendedSend
+{
+    bool        bed_clear{false};
+    std::string error;
+};
+UnattendedSend *&unattended_send();
 // Shows what past prints suggest, if anything. False means the user changed settings or cancelled, so don't send.
 bool journal_check_before_print();
 // Warns when support is off for objects with overhangs that may need it. False means don't send.

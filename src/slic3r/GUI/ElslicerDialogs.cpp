@@ -1618,6 +1618,8 @@ void journal_print_sent(const std::string &file, const std::string &model_name)
 
 bool journal_check_before_print()
 {
+    if (unattended_send() != nullptr)
+        return true; // tips from past prints are for someone at the Mac
     const DynamicPrintConfig full = wxGetApp().preset_bundle->full_config();
     const PrintJournal::Settings current = PrintJournal::settings_from(full);
     const json tips = PrintJournal::tips_for(PrintJournal::load_all(journal_folder()), current_printer(), current_materials(full), current);
@@ -1648,6 +1650,12 @@ std::string flashforge_status(const DynamicPrintConfig &printer)
 
 } // namespace
 
+UnattendedSend *&unattended_send()
+{
+    static UnattendedSend *current = nullptr;
+    return current;
+}
+
 bool printer_ready_check_before_print()
 {
     const DynamicPrintConfig *printer = flashforge_printer();
@@ -1662,14 +1670,21 @@ bool printer_ready_check_before_print()
     // Any other trouble, such as no answer, is left to the upload to report.
     if (status != "completed" && status != "cancel")
         return true;
-    MessageDialog ask(wxGetApp().mainframe,
-                      _L("The printer is still showing the last print as finished, and it won't start a new one until it is told the bed is clear.") +
-                          "\n\n" + _L("Is the bed empty and ready for a new print?"),
-                      _L("Is the bed clear?"), wxYES_NO | wxICON_QUESTION);
-    ask.SetButtonLabel(wxID_YES, _L("Yes, clear it and print"), true);
-    ask.SetButtonLabel(wxID_NO, _L("Not yet"));
-    if (ask.ShowModal() != wxID_YES)
-        return false;
+    if (UnattendedSend *phone = unattended_send()) {
+        if (!phone->bed_clear) {
+            phone->error = "bed_not_clear"; // the phone asks, then sends again
+            return false;
+        }
+    } else {
+        MessageDialog ask(wxGetApp().mainframe,
+                          _L("The printer is still showing the last print as finished, and it won't start a new one until it is told the bed is clear.") +
+                              "\n\n" + _L("Is the bed empty and ready for a new print?"),
+                          _L("Is the bed clear?"), wxYES_NO | wxICON_QUESTION);
+        ask.SetButtonLabel(wxID_YES, _L("Yes, clear it and print"), true);
+        ask.SetButtonLabel(wxID_NO, _L("Not yet"));
+        if (ask.ShowModal() != wxID_YES)
+            return false;
+    }
 
     wxBusyCursor busy;
     std::string  body, error;
@@ -1681,6 +1696,10 @@ bool printer_ready_check_before_print()
             return true;
         wxMilliSleep(1000);
     }
+    if (UnattendedSend *phone = unattended_send()) {
+        phone->error = _u8L("The printer didn't change to ready, so nothing was sent. Mark the bed clear on the printer's screen, then print again.");
+        return false;
+    }
     MessageDialog failed(wxGetApp().mainframe,
                          _L("The printer didn't change to ready, so nothing was sent. Mark the bed clear on the printer's screen, then print again."),
                          _L("Is the bed clear?"), wxOK | wxICON_WARNING);
@@ -1690,6 +1709,8 @@ bool printer_ready_check_before_print()
 
 bool support_check_before_print()
 {
+    if (unattended_send() != nullptr)
+        return true; // a warning only; the phone already confirmed the send
     Print &print = wxGetApp().plater()->get_partplate_list().get_current_fff_print();
     wxString names;
     for (const PrintObject *object : print.objects()) {
