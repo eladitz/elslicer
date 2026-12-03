@@ -10979,10 +10979,12 @@ void GLCanvas3D::_render_makers_toolbar()
     if (m_canvas_type != ECanvasType::CanvasView3D || !m_main_toolbar.is_enabled() || !_makers_row_open())
         return;
 
-    // How many icons fit in the main toolbar's width, with the same border and gap (4) as that toolbar's own.
+    // How many icons fit under the main toolbar and the tools toolbar beside it, with the same border and gap (4)
+    // as the main toolbar's own.
     const float icon  = m_main_toolbar.get_scaled_icon_size();
     const float scale = icon / std::max(1.f, m_main_toolbar.get_icons_size());
-    const int   slots = std::max(3, (int)((m_main_toolbar.get_width() - 4.f * scale) / (icon + 4.f * scale)));
+    const float width = m_main_toolbar.get_width() + m_separator_toolbar.get_width() + m_gizmos.get_scaled_total_width();
+    const int   slots = std::max(3, (int)((width - 4.f * scale) / (icon + 4.f * scale)));
     if (m_makers_generation != Makers::generation() || slots != m_makers_slots) {
         m_makers_slots = slots;
         _init_makers_toolbar();
