@@ -665,6 +665,9 @@ private:
     // Elslicer: a row under the main toolbar with a button for each installed maker.
     mutable GLToolbar m_makers_toolbar;
     int               m_makers_generation = -1;
+    int               m_makers_slots = -1; // icons that fit under the main toolbar, arrows included
+    size_t            m_makers_first = 0;  // first maker shown when the row scrolls
+    int               m_makers_open  = -1; // row shown (1) or hidden (0); -1 until read from the app config
     mutable GLToolbar m_separator_toolbar;
     mutable IMToolbar m_sel_plate_toolbar;
     // Thumbnails of the plate switcher (Focus mode), refreshed when the plater's version changes.
@@ -1487,6 +1490,8 @@ private:
     bool _init_main_toolbar();
     void _init_makers_toolbar();
     bool _makers_toolbar_shown() const;
+    bool _makers_row_open() const;
+    void _toggle_makers_row();
     bool _init_select_plate_toolbar();
     bool _update_imgui_select_plate_toolbar();
     bool _init_assemble_view_toolbar();

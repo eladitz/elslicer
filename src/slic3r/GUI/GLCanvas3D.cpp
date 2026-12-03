@@ -8115,6 +8115,19 @@ bool GLCanvas3D::_init_main_toolbar()
     if (!m_main_toolbar.add_item(item))
         return false;
 
+    // Elslicer: shows or hides the makers row under this toolbar.
+    item.name = "makersrow";
+    item.icon_filename = m_is_dark ? "maker_row-toggle_dark.svg" : "maker_row-toggle.svg";
+    item.tooltip = _u8L("Show or hide the makers row");
+    item.sprite_id++;
+    item.left.toggable = false;
+    item.left.render_callback = nullptr;
+    item.left.action_callback = [this]() { _toggle_makers_row(); };
+    item.visibility_callback = GLToolbarItem::Default_Visibility_Callback;
+    item.enabling_callback = []()->bool { return true; };
+    if (!m_main_toolbar.add_item(item))
+        return false;
+
     update_shortcut_tooltips();
     return true;
 }
@@ -10868,15 +10881,33 @@ void GLCanvas3D::_render_main_toolbar()
         m_main_toolbar.render_arrow(*this, m_toolbar_highlighter.m_toolbar_item);
 }
 
-// Elslicer: shown under the main toolbar in Prepare, and hidden while a tool (gizmo) is open, whose own panel
-// sits there.
+// Elslicer: shown under the main toolbar in Prepare unless hidden with its button there, and hidden while a tool
+// (gizmo) is open, whose own panel sits there.
 bool GLCanvas3D::_makers_toolbar_shown() const
 {
-    return m_canvas_type == ECanvasType::CanvasView3D && m_main_toolbar.is_enabled() &&
+    return m_canvas_type == ECanvasType::CanvasView3D && m_main_toolbar.is_enabled() && _makers_row_open() &&
            m_gizmos.get_current_type() == GLGizmosManager::Undefined && m_makers_toolbar.get_items_count() > 0;
 }
 
-// One button per installed maker, with the maker's own icon (maker_<id>.svg) or the generic one.
+bool GLCanvas3D::_makers_row_open() const
+{
+    if (m_makers_open < 0) {
+        const AppConfig *config = wxGetApp().app_config;
+        const_cast<GLCanvas3D *>(this)->m_makers_open = !config->has("makers_row_shown") || config->get_bool("makers_row_shown");
+    }
+    return m_makers_open == 1;
+}
+
+// The main toolbar button: shows or hides the row, and remembers it for the next start.
+void GLCanvas3D::_toggle_makers_row()
+{
+    m_makers_open = _makers_row_open() ? 0 : 1;
+    wxGetApp().app_config->set_bool("makers_row_shown", m_makers_open == 1);
+    set_as_dirty();
+}
+
+// One button per installed maker, with the maker's own icon (maker_<id>.svg) or the generic one. The row is no
+// wider than the main toolbar: when the makers don't fit, arrows at both ends scroll through them a page at a time.
 void GLCanvas3D::_init_makers_toolbar()
 {
     const std::vector<Makers::Maker> makers = Makers::installed();
@@ -10896,8 +10927,33 @@ void GLCanvas3D::_init_makers_toolbar()
 
     const std::string images = resources_dir() + "/images/";
     const std::string dark   = m_is_dark ? "_dark" : "";
-    unsigned int      sprite = 0;
-    for (const Makers::Maker &maker : makers) {
+    const size_t      total  = makers.size();
+    const bool   scrolls = m_makers_slots > 0 && total > (size_t)m_makers_slots;
+    const size_t shown   = scrolls ? (size_t)std::max(1, m_makers_slots - 2) : total;
+    m_makers_first       = scrolls ? std::min(m_makers_first, total - shown) : 0;
+
+    unsigned int sprite = 0;
+    auto add_arrow = [&](const char *name, int step) {
+        GLToolbarItem::Data item;
+        item.name          = name;
+        item.icon_filename = std::string("maker_") + name + dark + ".svg";
+        item.sprite_id     = sprite++;
+        // The row is rebuilt at the next render, not inside the mouse handler of the item being clicked.
+        item.left.action_callback = [this, step, shown]() {
+            m_makers_first      = step < 0 ? m_makers_first - std::min(m_makers_first, shown) : m_makers_first + shown;
+            m_makers_generation = -1;
+            set_as_dirty();
+        };
+        item.enabling_callback = [this, step, shown, total]() {
+            return step < 0 ? m_makers_first > 0 : m_makers_first + shown < total;
+        };
+        m_makers_toolbar.add_item(item);
+    };
+
+    if (scrolls)
+        add_arrow("arrow-left", -1);
+    for (size_t i = m_makers_first; i < m_makers_first + shown; ++i) {
+        const Makers::Maker &maker = makers[i];
         std::string icon = "maker_" + maker.id + dark + ".svg";
         if (!boost::filesystem::exists(images + icon))
             icon = "maker_generic" + dark + ".svg";
@@ -10912,16 +10968,25 @@ void GLCanvas3D::_init_makers_toolbar()
         item.enabling_callback    = []() { return true; };
         m_makers_toolbar.add_item(item);
     }
+    if (scrolls)
+        add_arrow("arrow-right", 1);
     m_makers_toolbar.set_enabled(true);
     m_makers_toolbar.set_icon_dirty();
 }
 
 void GLCanvas3D::_render_makers_toolbar()
 {
-    if (m_canvas_type != ECanvasType::CanvasView3D || !m_main_toolbar.is_enabled())
+    if (m_canvas_type != ECanvasType::CanvasView3D || !m_main_toolbar.is_enabled() || !_makers_row_open())
         return;
-    if (m_makers_generation != Makers::generation())
+
+    // How many icons fit in the main toolbar's width, with the same border and gap (4) as that toolbar's own.
+    const float icon  = m_main_toolbar.get_scaled_icon_size();
+    const float scale = icon / std::max(1.f, m_main_toolbar.get_icons_size());
+    const int   slots = std::max(3, (int)((m_main_toolbar.get_width() - 4.f * scale) / (icon + 4.f * scale)));
+    if (m_makers_generation != Makers::generation() || slots != m_makers_slots) {
+        m_makers_slots = slots;
         _init_makers_toolbar();
+    }
     if (!_makers_toolbar_shown())
         return;
 
