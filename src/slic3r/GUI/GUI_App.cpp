@@ -7,6 +7,7 @@
 #include "libslic3r/Platform.hpp"
 #include "GUI_App.hpp"
 #include "ElslicerDialogs.hpp"
+#include "ElslicerRemote.hpp"
 #include "BBLTopbar.hpp"
 #include "Shortcuts.hpp"
 #include "DeviceCore/DevConfigUtil.h"
@@ -948,6 +949,7 @@ void GUI_App::post_init()
         throw Slic3r::RuntimeError("Calling post_init() while not yet initialized");
 
     start_print_journal();
+    Remote::start();
     start_donation_prompt();
 
 #if wxUSE_WEBVIEW_EDGE

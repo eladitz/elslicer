@@ -587,6 +587,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/ElslicerDialogs.hpp
     GUI/ElslicerMakers.cpp
     GUI/ElslicerMakers.hpp
+    GUI/ElslicerRemote.cpp
+    GUI/ElslicerRemote.hpp
     GUI/WebGuideDialog.cpp
     GUI/WebGuideDialog.hpp
     GUI/WebUserLoginDialog.cpp

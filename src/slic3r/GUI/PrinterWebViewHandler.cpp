@@ -47,8 +47,6 @@ using json = nlohmann::json;
 namespace Slic3r {
 namespace GUI {
 
-static void send_flashforge_control(const std::string& print_host, const std::string& serial, const std::string& code, const std::string& command, const json& args,
-                                    std::function<void(bool, const std::string&, const std::string&)> done);
 
 PrinterWebViewHandler::PrinterWebViewHandler(PrinterWebView& owner)
     : m_owner(owner)
@@ -742,8 +740,8 @@ static std::string flashforge_host_name(std::string host)
     return host.substr(0, host.find_first_of(":/"));
 }
 
-static void send_flashforge_control(const std::string& print_host, const std::string& serial, const std::string& code, const std::string& command, const json& args,
-                                    std::function<void(bool, const std::string&, const std::string&)> done)
+void send_flashforge_control(const std::string& print_host, const std::string& serial, const std::string& code, const std::string& command, const json& args,
+                             std::function<void(bool, const std::string&, const std::string&)> done)
 {
     static FlashforgeWebBridge bridge("/control");
     bridge.request(flashforge_host_name(print_host), json{{"serialNumber", serial}, {"checkCode", code}, {"payload", {{"cmd", command}, {"args", args}}}}.dump(),

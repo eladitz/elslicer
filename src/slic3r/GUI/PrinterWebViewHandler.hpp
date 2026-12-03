@@ -49,6 +49,11 @@ void capture_flashforge_photo(const std::string& print_host, std::function<void(
 bool read_flashforge_details_sync(const std::string& print_host, const std::string& serial, const std::string& code,
                                   std::string& body, std::string& error);
 
+// Sends one /control command, such as jobCtl_cmd, and calls back on the main thread with ok, the body and the error.
+void send_flashforge_control(const std::string& print_host, const std::string& serial, const std::string& code,
+                             const std::string& command, const nlohmann::json& args,
+                             std::function<void(bool ok, const std::string& body, const std::string& error)> done);
+
 // Sends one /control command, such as stateCtrl_cmd, and waits for the answer, like read_flashforge_details_sync.
 // The Creator 5 answers Success to some commands it ignores, so check the next details report for the effect.
 bool send_flashforge_control_sync(const std::string& print_host, const std::string& serial, const std::string& code,

@@ -3901,6 +3901,8 @@ void MainFrame::init_menubar_as_editor()
         [](wxCommandEvent&) { show_ai_setup_dialog(); }, "", nullptr, []() { return true; }, this);
     append_menu_item(elslicer_menu, wxID_ANY, _L("Print Journal") + dots, _L("Past prints, with a photo and what to do better next time"),
         [](wxCommandEvent&) { show_print_journal(); }, "", nullptr, []() { return true; }, this);
+    append_menu_item(elslicer_menu, wxID_ANY, _L("Phone Remote") + dots, _L("Control Elslicer and the printer from your phone, at home or away"),
+        [](wxCommandEvent&) { show_phone_remote(); }, "", nullptr, []() { return true; }, this);
     append_menu_item(elslicer_menu, wxID_ANY, _L("Continue Print From Layer") + dots, _L("Make a G-code file that continues a failed print"),
         [](wxCommandEvent&) { show_resume_dialog(); }, "", nullptr, []() { return true; }, this);
     elslicer_menu->AppendSeparator();

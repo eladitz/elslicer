@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone Remote</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #qr { background: #fff; padding: 14px; border-radius: 8px; width: 232px; height: 232px; }
+  .pair { display: flex; gap: 22px; align-items: flex-start; }
+  #link { word-break: break-all; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Phone Remote</h1>
+<p class="sub">Watch the print, slice and send plates, run makers and send files to Elslicer from your phone, at home or away.</p>
+
+<div class="panel">
+  <div class="row spread">
+    <div>
+      <h2 style="margin:0">Phone Remote is <span id="onoff">off</span></h2>
+      <div id="seen" class="muted"></div>
+    </div>
+    <button id="toggle" class="primary">Turn on</button>
+  </div>
+</div>
+
+<div id="pairing" class="panel hidden">
+  <h2>Add your phone</h2>
+  <div class="pair">
+    <canvas id="qr" width="232" height="232"></canvas>
+    <div>
+      <p>On your Android phone, scan this code with the camera and open the link in Chrome. Then tap <b>⋮ → Add to Home screen</b> to keep Elslicer Remote as an app.</p>
+      <p class="muted">The link is the key to this Elslicer: anyone who has it can control your printer. Don't share it.</p>
+      <p id="link" class="muted"></p>
+      <button id="unpair">Make a new link</button>
+      <span class="muted" style="margin-left:8px">Phones paired with the old link stop working.</span>
+    </div>
+  </div>
+</div>
+
+<div class="note">
+  <strong>What goes through itzkin.com.</strong> While Phone Remote is on, Elslicer sends the printer's status, plate pictures,
+  camera pictures (only while your phone is watching), maker pages and their results to the relay at itzkin.com/remote, and
+  fetches the files you send from the phone. Everything there is deleted after 24 hours. The printer's address, serial number
+  and access code, and your AI key, are never sent.
+</div>
+
+<script src="qr.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = m => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(m)); };
+let state = {};
+
+function drawQR(text) {
+  const code = QR.make(text), canvas = $('qr'), ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!code) return;
+  const cell = Math.floor(canvas.width / code.size), off = Math.floor((canvas.width - cell * code.size) / 2);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < code.size; ++y)
+    for (let x = 0; x < code.size; ++x)
+      if (code.dark(x, y)) ctx.fillRect(off + x * cell, off + y * cell, cell, cell);
+}
+
+function ago(s) {
+  if (s === null || s === undefined) return 'No phone has connected yet.';
+  if (s < 90) return 'A phone was connected just now.';
+  if (s < 3600) return `A phone was connected ${Math.round(s / 60)} minutes ago.`;
+  return `A phone was connected ${Math.round(s / 3600)} hours ago.`;
+}
+
+function show() {
+  $('onoff').textContent = state.enabled ? 'on' : 'off';
+  $('toggle').textContent = state.enabled ? 'Turn off' : 'Turn on';
+  $('toggle').classList.toggle('primary', !state.enabled);
+  $('pairing').classList.toggle('hidden', !state.enabled);
+  $('seen').textContent = state.enabled ? (state.error ? `Can't reach itzkin.com: ${state.error}` : ago(state.phone_seen)) : '';
+  if (state.enabled && state.link) { $('link').textContent = state.link; drawQR(state.link); }
+}
+
+window.fromApp = m => { if (m.type === 'remote') { state = m; show(); } };
+$('toggle').onclick = () => post({cmd: 'toggle', on: !state.enabled});
+$('unpair').onclick = () => post({cmd: 'unpair'});
+post({cmd: 'ready'});
+setInterval(() => post({cmd: 'ready'}), 5000); // keeps "a phone was connected" fresh
+</script>
+</body>
+</html>

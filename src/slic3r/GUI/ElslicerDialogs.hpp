@@ -63,6 +63,13 @@ std::optional<HeadWear> choose_head_wear(const std::string &name, const std::vec
                                          std::function<std::pair<int, bool>(const HeadWear &)> preview);
 // Makes a box that prints flat with grooved fold lines and folds up by hand, and adds it to the plate.
 void show_fold_box_dialog();
+// What a maker page is told about the printer when it starts: {type: "printer", bed, height, layer, ...}.
+nlohmann::json maker_printer_info();
+// Adds what a maker page made ({objects: [{name, parts: [{name, extruder?, sheets}]}], pauses?}) to the plate, as the
+// maker's own window does. False when there was nothing to add.
+bool add_maker_objects(const nlohmann::json &data);
+// The Phone Remote window: turns the remote on or off and shows the code that pairs a phone (see ElslicerRemote.hpp).
+void show_phone_remote();
 // Opens an installed maker plugin (see ElslicerMakers.hpp) by its id.
 void show_maker(const std::string &id);
 // The makers installed and the ones on ai.itzkin.com, to install, update or remove.

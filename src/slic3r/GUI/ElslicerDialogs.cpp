@@ -1,6 +1,7 @@
 #include "ElslicerDialogs.hpp"
 #include "ElslicerAI.hpp"
 #include "ElslicerMakers.hpp"
+#include "ElslicerRemote.hpp"
 
 #include "GUI.hpp"
 #include "GUI_App.hpp"
@@ -3106,6 +3107,98 @@ indexed_triangle_set sheet_mesh(int nu, int nv, bool wrap, const float *points)
     return its;
 }
 
+} // namespace
+
+// data.pauses: [{z, message}], heights the print stops at, such as to lay fabric over the first layers. They go on
+// the current plate, each before the layer printed at z, replacing a pause already there.
+static void add_maker_pauses(const json &data)
+{
+    const auto it = data.find("pauses");
+    if (it == data.end() || !it->is_array() || it->empty())
+        return;
+    Plater                        *plater = wxGetApp().plater();
+    std::vector<CustomGCode::Item> &items = plater->model().plates_custom_gcodes[plater->get_partplate_list().get_curr_plate_index()].gcodes;
+    for (const json &pause : *it) {
+        const double z = pause.is_object() ? pause.value("z", 0.) : 0.;
+        if (!(z > 0.) || z > 1000.)
+            continue;
+        items.erase(std::remove_if(items.begin(), items.end(),
+                                   [z](const CustomGCode::Item &item) { return item.type == CustomGCode::PausePrint && std::abs(item.print_z - z) < EPSILON; }),
+                    items.end());
+        items.push_back(CustomGCode::Item{z, CustomGCode::PausePrint, 1, std::string(), pause.value("message", std::string())});
+    }
+    std::sort(items.begin(), items.end());
+}
+
+json maker_printer_info()
+{
+    const BoundingBoxf        bed    = wxGetApp().plater()->build_volume().bounding_volume2d();
+    const DynamicPrintConfig &config = wxGetApp().preset_bundle->full_config();
+    return json{{"type", "printer"},
+                {"bed", {bed.size().x(), bed.size().y()}},
+                {"height", config.opt_float("printable_height")},
+                {"layer", config.opt_float("layer_height")},
+                {"first_layer", config.opt_float("initial_layer_print_height")},
+                {"api", Makers::API},
+                // Sheets of any size have their flat parts removed; before, only those under a million points did.
+                {"large_sheets", true},
+                // The add message may carry pauses; pause_gcode says whether the printer has G-code for one.
+                {"pauses", true},
+                {"pause_gcode", !boost::algorithm::trim_copy(config.opt_string("machine_pause_gcode")).empty()}};
+}
+
+// data.objects: [{name, parts: [{name, sheets}]}], each object added beside the one before.
+bool add_maker_objects(const json &data)
+{
+    // TRN Undo history: a lampshade, lithophane, box, stamp, bag, star map or frame made in its maker and added to the plate.
+    Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Add model"));
+    bool added = false;
+    for (const json &object : data.value("objects", json::array())) {
+        std::vector<TriangleMesh> meshes;
+        std::vector<wxString>     names;
+        std::vector<int>          extruders;
+        for (const json &part : object.value("parts", json::array())) {
+            indexed_triangle_set its;
+            for (const json &sheet : part.value("sheets", json::array())) {
+                const int  nu = sheet.value("nu", 0), nv = sheet.value("nv", 0);
+                const bool wrap = sheet.value("wrap", false);
+                const wxMemoryBuffer points = wxBase64Decode(wxString::FromUTF8(sheet.value("pos", std::string())));
+                if (nu < 2 || nv < 2 || points.GetDataLen() != size_t(2) * nu * nv * 3 * sizeof(float))
+                    continue;
+                std::vector<float> floats(size_t(2) * nu * nv * 3);
+                std::memcpy(floats.data(), points.GetData(), points.GetDataLen());
+                its_merge(its, sheet_mesh(nu, nv, wrap, floats.data()));
+            }
+            if (its.indices.empty())
+                continue;
+            meshes.emplace_back(std::move(its));
+            names.push_back(from_u8(part.value("name", std::string())));
+            extruders.push_back(part.value("extruder", 0));
+        }
+        if (meshes.empty())
+            continue;
+        std::vector<std::pair<const TriangleMesh *, wxString>> parts;
+        for (size_t k = 0; k < meshes.size(); ++k)
+            parts.emplace_back(&meshes[k], names[k]);
+        wxGetApp().obj_list()->load_mesh_object(parts, from_u8(object.value("name", std::string("Model"))));
+        // A part may ask for its own filament, such as a QR code inlaid in a second colour.
+        if (ModelObject *loaded = wxGetApp().plater()->model().objects.back(); loaded && loaded->volumes.size() == meshes.size())
+            for (size_t k = 0; k < meshes.size(); ++k)
+                if (extruders[k] > 0)
+                    for (ModelVolume *volume : loaded->volumes)
+                        if (volume->name == into_u8(names[k]))
+                            volume->config.set("extruder", extruders[k]);
+        // The next object looks for an empty place on the plate, so this one must be in the scene first.
+        wxGetApp().plater()->update();
+        added = true;
+    }
+    if (added)
+        add_maker_pauses(data);
+    return added;
+}
+
+namespace {
+
 // A page that makes a model from closed sheets and adds it to the plate: the lampshade, lithophane, box, stamp, bag, star map, frame, mask, card embosser and tulle card makers.
 class SheetMakerDialog : public WebPageDialog
 {
@@ -3117,19 +3210,7 @@ protected:
     void on_message(const std::string &cmd, const json &data) override
     {
         if (cmd == "ready") {
-            const BoundingBoxf        bed    = wxGetApp().plater()->build_volume().bounding_volume2d();
-            const DynamicPrintConfig &config = wxGetApp().preset_bundle->full_config();
-            send({{"type", "printer"},
-                  {"bed", {bed.size().x(), bed.size().y()}},
-                  {"height", config.opt_float("printable_height")},
-                  {"layer", config.opt_float("layer_height")},
-                  {"first_layer", config.opt_float("initial_layer_print_height")},
-                  {"api", Makers::API},
-                  // Sheets of any size have their flat parts removed; before, only those under a million points did.
-                  {"large_sheets", true},
-                  // The add message may carry pauses; pause_gcode says whether the printer has G-code for one.
-                  {"pauses", true},
-                  {"pause_gcode", !boost::algorithm::trim_copy(config.opt_string("machine_pause_gcode")).empty()}});
+            send(maker_printer_info());
         } else if (cmd == "pick_image")
             pick_image();
         else if (cmd == "add")
@@ -3172,76 +3253,10 @@ private:
               {"data", "data:image/jpeg;base64," + wxBase64Encode(bytes.data(), bytes.size()).ToStdString()}});
     }
 
-    // data.objects: [{name, parts: [{name, sheets}]}], each object added beside the one before.
     void add(const json &data)
     {
-        // TRN Undo history: a lampshade, lithophane, box, stamp, bag, star map or frame made in its maker and added to the plate.
-        Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Add model"));
-        bool added = false;
-        for (const json &object : data.value("objects", json::array())) {
-            std::vector<TriangleMesh> meshes;
-            std::vector<wxString>     names;
-            std::vector<int>          extruders;
-            for (const json &part : object.value("parts", json::array())) {
-                indexed_triangle_set its;
-                for (const json &sheet : part.value("sheets", json::array())) {
-                    const int  nu = sheet.value("nu", 0), nv = sheet.value("nv", 0);
-                    const bool wrap = sheet.value("wrap", false);
-                    const wxMemoryBuffer points = wxBase64Decode(wxString::FromUTF8(sheet.value("pos", std::string())));
-                    if (nu < 2 || nv < 2 || points.GetDataLen() != size_t(2) * nu * nv * 3 * sizeof(float))
-                        continue;
-                    std::vector<float> floats(size_t(2) * nu * nv * 3);
-                    std::memcpy(floats.data(), points.GetData(), points.GetDataLen());
-                    its_merge(its, sheet_mesh(nu, nv, wrap, floats.data()));
-                }
-                if (its.indices.empty())
-                    continue;
-                meshes.emplace_back(std::move(its));
-                names.push_back(from_u8(part.value("name", std::string())));
-                extruders.push_back(part.value("extruder", 0));
-            }
-            if (meshes.empty())
-                continue;
-            std::vector<std::pair<const TriangleMesh *, wxString>> parts;
-            for (size_t k = 0; k < meshes.size(); ++k)
-                parts.emplace_back(&meshes[k], names[k]);
-            wxGetApp().obj_list()->load_mesh_object(parts, from_u8(object.value("name", std::string("Model"))));
-            // A part may ask for its own filament, such as a QR code inlaid in a second colour.
-            if (ModelObject *loaded = wxGetApp().plater()->model().objects.back(); loaded && loaded->volumes.size() == meshes.size())
-                for (size_t k = 0; k < meshes.size(); ++k)
-                    if (extruders[k] > 0)
-                        for (ModelVolume *volume : loaded->volumes)
-                            if (volume->name == into_u8(names[k]))
-                                volume->config.set("extruder", extruders[k]);
-            // The next object looks for an empty place on the plate, so this one must be in the scene first.
-            wxGetApp().plater()->update();
-            added = true;
-        }
-        if (added)
-            add_pauses(data);
-        if (added)
+        if (add_maker_objects(data))
             EndModal(wxID_OK);
-    }
-
-    // data.pauses: [{z, message}], heights the print stops at, such as to lay fabric over the first layers. They go on
-    // the current plate, each before the layer printed at z, replacing a pause already there.
-    static void add_pauses(const json &data)
-    {
-        const auto it = data.find("pauses");
-        if (it == data.end() || !it->is_array() || it->empty())
-            return;
-        Plater                        *plater = wxGetApp().plater();
-        std::vector<CustomGCode::Item> &items = plater->model().plates_custom_gcodes[plater->get_partplate_list().get_curr_plate_index()].gcodes;
-        for (const json &pause : *it) {
-            const double z = pause.is_object() ? pause.value("z", 0.) : 0.;
-            if (!(z > 0.) || z > 1000.)
-                continue;
-            items.erase(std::remove_if(items.begin(), items.end(),
-                                       [z](const CustomGCode::Item &item) { return item.type == CustomGCode::PausePrint && std::abs(item.print_z - z) < EPSILON; }),
-                        items.end());
-            items.push_back(CustomGCode::Item{z, CustomGCode::PausePrint, 1, std::string(), pause.value("message", std::string())});
-        }
-        std::sort(items.begin(), items.end());
     }
 };
 
@@ -3422,6 +3437,31 @@ void show_maker(const std::string &id)
         dialog.ShowModal();
     } else
         show_error(wxGetApp().mainframe, _L("That maker isn't installed. Find it in Make > Get More Makers."));
+}
+
+namespace {
+// The Phone Remote page: on or off, and the code that pairs a phone.
+class PhoneRemoteDialog : public WebPageDialog
+{
+public:
+    PhoneRemoteDialog() : WebPageDialog(_L("Phone Remote"), "remote.html", wxSize(760, 640)) {}
+
+protected:
+    void on_message(const std::string &cmd, const json &data) override
+    {
+        if (cmd == "toggle")
+            Remote::set_enabled(data.value("on", false));
+        else if (cmd == "unpair")
+            Remote::new_link();
+        send(Remote::page_state());
+    }
+};
+} // namespace
+
+void show_phone_remote()
+{
+    PhoneRemoteDialog dialog;
+    dialog.ShowModal();
 }
 
 void show_get_makers()
