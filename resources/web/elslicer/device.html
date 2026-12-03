@@ -10,6 +10,10 @@
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
   .stat small { display: block; color: var(--muted); }
   .stat b { font-size: 18px; font-weight: 600; }
+  #phonePanel { margin-bottom: 14px; }
+  #phoneBox { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+  #phoneQR { background: #fff; padding: 6px; border-radius: 6px; width: 132px; height: 132px; flex: none; }
+  #phoneBox p { margin: 0 0 6px; font-size: 13px; }
   #camera { display: block; width: 100%; border-radius: 6px; background: #000; }
   .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 8px 0; }
   .bar div { height: 100%; width: 0; background: var(--accent); }
@@ -81,6 +85,24 @@
     </div>
     <div id="setupPanel" class="panel hidden"><h2>Printer setup</h2><div id="setupRows"></div></div>
   </div>
+  <div>
+  <div class="panel" id="phonePanel">
+    <div class="row spread">
+      <div>
+        <h2 style="margin:0">Phone Remote</h2>
+        <div id="phoneSeen" class="muted" style="font-size:13px"></div>
+      </div>
+      <button id="phoneButton">Connect with phone</button>
+    </div>
+    <div id="phoneBox" class="hidden">
+      <canvas id="phoneQR" width="132" height="132"></canvas>
+      <div>
+        <p>Scan with your phone's camera and open it in Chrome, then <b>⋮ → Add to Home screen</b>.</p>
+        <p class="muted">Anyone with this code can control the printer.</p>
+        <div class="row"><button id="phoneNew">New code</button><button id="phoneOff">Turn off</button></div>
+      </div>
+    </div>
+  </div>
   <div class="panel">
     <div class="row spread" style="margin-bottom:8px">
       <h2 style="margin:0">Camera</h2>
@@ -92,12 +114,14 @@
     <img id="camera" class="hidden" alt="Printer camera">
     <div id="cameraNote" class="muted">Stopped. The printer's camera takes one viewer at a time, so it stays free for other apps until you press Play.</div>
   </div>
+  </div>
 </div>
 
 <div id="allPanel" class="panel hidden">
   <details><summary>Everything the printer reports</summary><table><tbody id="all"></tbody></table></details>
 </div>
 
+<script src="qr.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const post = message => window.wx && window.wx.postMessage(JSON.stringify(message));
@@ -629,7 +653,35 @@ function showDetail(detail) {
   if (detail.cameraStreamUrl) cameraUrl = detail.cameraStreamUrl;
 }
 
+// Phone Remote: the same switch and pairing code as Elslicer > Phone Remote, folded small above the camera.
+let phone = {}, phoneOpen = false;
+function drawPhoneQR(text) {
+  const code = QR.make(text), canvas = $('phoneQR'), ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!code) return;
+  const cell = Math.floor(canvas.width / code.size), off = Math.floor((canvas.width - cell * code.size) / 2);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < code.size; ++y) for (let x = 0; x < code.size; ++x) if (code.dark(x, y)) ctx.fillRect(off + x * cell, off + y * cell, cell, cell);
+}
+function showPhone() {
+  const s = phone.phone_seen;
+  $('phoneSeen').textContent = !phone.enabled ? 'Off' : phone.error ? `Can't reach itzkin.com: ${phone.error}`
+    : s === null || s === undefined ? 'On, no phone yet' : s < 90 ? 'Phone connected' : `On, phone last seen ${s < 3600 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'} ago`;
+  $('phoneButton').textContent = phoneOpen ? 'Hide code' : phone.enabled ? 'Show code' : 'Connect with phone';
+  $('phoneBox').classList.toggle('hidden', !(phoneOpen && phone.enabled));
+  if (phoneOpen && phone.enabled && phone.link) drawPhoneQR(phone.link);
+}
+$('phoneButton').onclick = () => {
+  phoneOpen = !phoneOpen;
+  if (phoneOpen && !phone.enabled) post({cmd: 'remote', action: 'on'}); else showPhone();
+};
+$('phoneNew').onclick = () => post({cmd: 'remote', action: 'new'});
+$('phoneOff').onclick = () => { phoneOpen = false; post({cmd: 'remote', action: 'off'}); };
+post({cmd: 'remote', action: 'state'});
+setInterval(() => post({cmd: 'remote', action: 'state'}), 5000);
+
 window.fromApp = message => {
+  if (message.type === 'remote') { phone = message; showPhone(); return; }
   if (message.type === 'resume_camera') {
     if (!playing) startCamera();
   } else if (message.type === 'stop_camera') {

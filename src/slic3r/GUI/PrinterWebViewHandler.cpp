@@ -1,4 +1,5 @@
 #include "PrinterWebViewHandler.hpp"
+#include "ElslicerRemote.hpp"
 
 #include "ElslicerDialogs.hpp"
 #include "Http.hpp"
@@ -552,6 +553,15 @@ public:
         }
         else if (cmd == "control")
             control(message);
+        else if (cmd == "remote") {
+            // Elslicer: Phone Remote's switch and pairing code, shown above the camera.
+            const std::string action = json_string(message, "action");
+            if (action == "on" || action == "off")
+                Remote::set_enabled(action == "on");
+            else if (action == "new")
+                Remote::new_link();
+            send(Remote::page_state());
+        }
         else if (cmd == "change_settings")
             // Not on the stack of the web view's own message.
             wxGetApp().CallAfter([message] { show_change_settings_dialog(message); });
