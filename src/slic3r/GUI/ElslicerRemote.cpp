@@ -74,6 +74,16 @@ std::string base64url_random(size_t bytes)
     return text;
 }
 
+// Runs what came back from the relay; a mistake in it is logged, never left to end the app.
+void guarded(const char *what, const std::function<void()> &fn)
+{
+    try {
+        fn();
+    } catch (const std::exception &e) {
+        BOOST_LOG_TRIVIAL(error) << "Phone Remote: " << what << " failed: " << e.what();
+    }
+}
+
 bool app_alive() { return wxTheApp != nullptr && !wxGetApp().is_closing() && wxGetApp().plater() != nullptr; }
 
 class Link
@@ -198,7 +208,7 @@ private:
                 wxGetApp().CallAfter([this, reply] {
                     m_polling = false;
                     if (app_alive())
-                        on_poll(reply);
+                        guarded("poll", [&] { on_poll(reply); });
                 });
             })
             .on_error([this](std::string, std::string error, unsigned status) {
@@ -326,10 +336,10 @@ private:
             .header("Content-Type", "application/octet-stream")
             .timeout_max(300)
             .set_post_body(std::move(bytes))
-            .on_complete([done](std::string, unsigned) { wxGetApp().CallAfter([done] { done(true); }); })
+            .on_complete([done](std::string, unsigned) { wxGetApp().CallAfter([done] { guarded("upload", [&] { done(true); }); }); })
             .on_error([done, name](std::string, std::string error, unsigned) {
                 BOOST_LOG_TRIVIAL(warning) << "Phone Remote: upload of " << name << " failed: " << error;
-                wxGetApp().CallAfter([done] { done(false); });
+                wxGetApp().CallAfter([done] { guarded("upload", [&] { done(false); }); });
             })
             .perform();
     }
@@ -340,14 +350,25 @@ private:
         with_token(Http::get(url("get", name)))
             .timeout_max(300)
             .size_limit(110u << 20)
-            .on_complete([done](std::string body, unsigned) { wxGetApp().CallAfter([done, body] { done(true, body); }); })
-            .on_error([done](std::string, std::string error, unsigned) { wxGetApp().CallAfter([done, error] { done(false, error); }); })
+            .on_complete([done](std::string body, unsigned) { wxGetApp().CallAfter([done, body] { guarded("download", [&] { done(true, body); }); }); })
+            .on_error([done](std::string, std::string error, unsigned) { wxGetApp().CallAfter([done, error] { guarded("download", [&] { done(false, error); }); }); })
             .perform();
     }
 
     // --- The phone's commands -------------------------------------------------------------------------------------
 
+    // A command the phone got wrong answers with an error; it never takes Elslicer down.
     void run(const json &command)
+    {
+        try {
+            dispatch(command);
+        } catch (const std::exception &e) {
+            BOOST_LOG_TRIVIAL(error) << "Phone Remote: " << command.value("type", "?") << " failed: " << e.what();
+            done(command, false, std::string("Elslicer couldn't do that: ") + e.what());
+        }
+    }
+
+    void dispatch(const json &command)
     {
         const std::string type = command.value("type", "");
         BOOST_LOG_TRIVIAL(info) << "Phone Remote: " << type;
@@ -372,7 +393,7 @@ private:
         else if (type == "store_set")
             Makers::store_set(command.value("maker", ""), command.value("key", ""), command.contains("value") ? command["value"] : json());
         else if (type == "ai")
-            reply({{"type", "maker_ai"}, {"id", command.value("ai_id", "")},
+            reply({{"type", "maker_ai"}, {"id", command.contains("ai_id") ? command["ai_id"] : json()},
                    {"error", "The AI service only answers makers opened in Elslicer on the Mac."}});
         else if (type == "hello") {
             m_state_dirty = true;
@@ -523,7 +544,7 @@ private:
     void maker_open(const json &command)
     {
         const std::vector<Makers::Maker> all   = Makers::installed();
-        const Makers::Maker             *maker = Makers::find(all, command.value("id", ""));
+        const Makers::Maker             *maker = Makers::find(all, command.value("maker", ""));
         if (maker == nullptr)
             return done(command, false, "That maker isn't installed in Elslicer.");
         const std::string        prefix = "m/" + maker->id + "/" + maker->version + "/";
