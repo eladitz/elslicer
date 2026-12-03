@@ -35,7 +35,7 @@
   <h3>Kind</h3>
   <div class="seg"><button data-kind="hanukkah">Hanukkah menorah</button><button data-kind="advent">Advent candle bridge</button></div>
   <div class="seg" id="shamSeg"><button data-sham="raised">Shamash raised in the middle</button><button data-sham="apart">Shamash set apart</button></div>
-  <div id="countRow"><div class="seg"><button data-n="5">5 candles</button><button data-n="7">7 candles</button><button data-n="10">10 candles</button></div><div id="countSliders"></div></div>
+  <div id="countRow"><div class="seg"><button data-n="4">4 candles</button><button data-n="5">5 candles</button><button data-n="7">7 candles</button><button data-n="10">10 candles</button></div><div id="countSliders"></div></div>
 
   <h3>Candles</h3>
   <div class="seg"><button data-candle="hanukkah">Hanukkah</button><button data-candle="taper">Tapers</button><button data-candle="tealight">Tea lights</button><button data-candle="led">LED bulbs</button></div>
@@ -58,11 +58,12 @@
 
   <h3>Decoration</h3>
   <div class="seg"><button data-eng="none">Plain</button><button data-eng="outline">Inset line</button><button data-eng="lines">Lines</button><button data-eng="dots">Dots</button></div>
-  <p class="tip">Engraved into the front of the frame. The Star of David gets its woven crossings too.</p>
+  <p class="tip">Engraved into the front of the frame. On the Star of David each band gets a raised rim, and the bands weave over and under each other.</p>
   <div id="engSliders"></div>
 
   <h3>Base</h3>
   <div class="seg"><button data-base="round">Round</button><button data-base="hex">Hexagon</button><button data-base="square">Square</button><button data-base="plinth">Long plinth</button></div>
+  <div class="seg" id="tierSeg"><button data-tier="one">One level</button><button data-tier="two">Two steps</button></div>
   <div class="seg"><button data-beng="none">Plain</button><button data-beng="border">Border</button><button data-beng="dots">Dots</button><button data-beng="waves">Waves</button><button data-beng="stars">Stars</button></div>
   <div id="baseSliders"></div>
 
@@ -115,7 +116,7 @@ const CANDLES = {
 const ARCHES = ['pointed', 'stepped', 'stars', 'scene'];
 const DEFAULTS = {kind: 'hanukkah', sham: 'raised', n: 7, candle: 'hanukkah', dia: 10.5, fit: 0.3, depth: 12, cup: 'plain', drip: 'none',
   shape: 'arms', arm: 'round', scene: 'forest', rise: 'level', s: 28, Y: 140, armW: 10, T: 8, eng: 'outline', engD: 0.8,
-  base: 'hex', beng: 'border', baseP: 100, Hb: 14, jfit: 0.25, c1: '#c9a54a', c2: '#ece6d6', view: 'assembled'};
+  base: 'hex', tier: 'two', beng: 'border', baseP: 100, Hb: 14, jfit: 0.25, c1: '#c9a54a', c2: '#ece6d6', view: 'assembled'};
 const p = {...DEFAULTS};
 const PAD = 6;              // the seat under each cup, mm tall
 const FINE = 0.3;           // grid step of the frame and base as added to the plate
@@ -465,6 +466,9 @@ function flare(x, w, stemW) {
   return polyP([[x - w / 2, 0], [x + w / 2, 0], [x + stemW / 2, fh], [x - stemW / 2, fh]]);
 }
 const isArch = () => ARCHES.includes(p.shape);
+// The base's full height: a second, smaller step on top of round, hex and square bases.
+const stepped = () => p.tier === 'two' && p.base !== 'plinth';
+const baseTop = () => p.Hb * (stepped() ? 1.8 : 1);
 
 const SHAPES = {
   arms(cs, K) {
@@ -567,34 +571,66 @@ const SHAPES = {
     return {prims: P, feet: [{x: 0, w: fw, noFlare: true}], flareW: fw};
   },
   star(cs, K) {
-    // The cups stand close along the star's edges, so it is no bigger than it needs to be.
-    const P = [], w = Math.max(p.armW, 7), bw = w * 1.1, s = Math.min(p.s, 2 * K.Rmax + 6);
+    // Two wide bands woven over and under each other. The candles stand close along the top edge of the lower
+    // triangle, outside the upper one, and the shamash on the upper point; the star is as big as they need.
+    const P = [], s = Math.min(p.s, 2 * K.Rmax + 6), wk = p.armW / 10;
     const ctr = cs.find(c => Math.abs(c.x) < 0.1 && !c.apart), sides = cs.filter(c => !c.apart && c !== ctr);
     const right = sides.filter(c => c.x > 0).sort((a, b) => a.x - b.x), left = sides.filter(c => c.x < 0).sort((a, b) => b.x - a.x);
-    const h = Math.max(right.length, left.length, 1);
-    const Rs = Math.max(60, ((h - 1) * s + K.sw + 4 + 1.2 * bw) / 0.5774);
-    const cy = Math.max(p.Y - PAD + 2 - Rs / 2, Rs + 30), ye = cy + Rs / 2, xo = 0.866 * Rs - K.sw / 2 - 3;
+    const h = Math.max(right.length, left.length, 1), need = (h - 1) * s + K.sw + 6;
+    let Rs = Math.max(70, need / 0.5774), bw = 0;
+    for (let k = 0; k < 3; ++k) { bw = clamp(0.15 * Rs * wk, 10, 40); Rs = Math.max(70, (need + 0.3 * bw) / 0.5774); }
+    bw = clamp(0.15 * Rs * wk, 10, 40);
+    const cy = Math.max(p.Y - PAD + 2 - Rs / 2, Rs + 26), ye = cy + Rs / 2, xo = 0.866 * Rs - K.sw / 2 - 3 - 0.3 * bw;
     right.forEach((c, k) => { c.x = xo - (right.length - 1 - k) * s; c.y = ye - 2 + PAD; });
     left.forEach((c, k) => { c.x = -(xo - (left.length - 1 - k) * s); c.y = ye - 2 + PAD; });
-    if (ctr) { ctr.x = 0; ctr.y = cy + Rs + PAD - 4; P.push(rectP(-w / 2, cy + Rs - 3 * bw, w / 2, ctr.y - PAD + 1)); }
+    const w = Math.max(7, K.sw * 0.6);
+    if (ctr) { ctr.x = 0; ctr.y = cy + Rs + PAD - 4; P.push(rectP(-w / 2, cy + Rs - 2 * bw, w / 2, ctr.y - PAD + 1)); }
     for (const c of cs) if (c.apart) { c.x = 0.866 * Rs + 0.7 * s; c.y = ye + riseBy(); }
     const tri = (r, turn) => [0, 1, 2].map(q => { const a = turn + q * 2 * Math.PI / 3; return [r * Math.cos(a), cy + r * Math.sin(a)]; });
     const A = [tri(Rs, Math.PI / 2), tri(Rs - 2 * bw, Math.PI / 2)], B = [tri(Rs, -Math.PI / 2), tri(Rs - 2 * bw, -Math.PI / 2)];
     P.push(bandP(...A), bandP(...B));
-    const stemW = w * 1.9, fw = Math.max(50, stemW + 26);
-    P.push(rectP(-stemW / 2, 0, stemW / 2, cy - Rs + 16), flare(0, fw, stemW));
-    // The weave: where the bands cross, the one on top has its edges carried across the one beneath, turn about.
+    // A short neck below the lower point, with a knob, down to a small foot.
+    const stemW = Math.max(w * 1.6, 14), fw = Math.max(44, stemW + 22), yTip = cy - Rs;
+    P.push(rectP(-stemW / 2, 0, stemW / 2, yTip + 0.6 * bw), flare(0, fw, stemW), discP(0, yTip * 0.55, stemW * 0.85));
+    // Where the bands cross, the one beneath dips and stops short of the one on top, turn about round the star.
     const fa = [polySd(A[0]), polySd(A[1])], fb = [polySd(B[0]), polySd(B[1])];
     const band = (f, x, y) => Math.min(f[0](x, y), -f[1](x, y));
-    const decor = (x, y, so, c) => {
-      if (y < cy - Rs - 2 || y > cy + Rs + 2) return 0;
+    const rim = clamp(0.12 * bw, 1.8, 3.2), dipL = 0.7 * bw, gap = 1.1;
+    const sides_ = (x, y) => {
       const sa = band(fa, x, y), sb = band(fb, x, y);
-      if (sa < -1 && sb < -1) return 0;
       const k = ((Math.round(Math.atan2(y - cy, x) / (Math.PI / 3)) % 6) + 6) % 6, aOver = k % 2 === 0;
-      const under = aOver ? sb : sa, over = aOver ? sa : sb;
-      return under > 0.3 ? ramp(0.45 - Math.abs(over), c) : 0;
+      return aOver ? [sa, sb] : [sb, sa];
     };
-    return {prims: P, feet: [{x: 0, w: fw}], decor};
+    // How much lower than the full thickness, in mm, at a point on the bands.
+    const relief = (x, y, c) => {
+      if (y < yTip - 2 || y > cy + Rs + 2) return 0;
+      const [over, under] = sides_(x, y);
+      if (over < -dipL - 1 || under < 0) return 0;
+      if (over > 0) return 0;
+      const t = -over, q = clamp(1 - t / dipL, 0, 1);
+      return 0.3 * p.T * q * q * (3 - 2 * q) * ramp(under - 0.3, c);
+    };
+    // The engraving: a raised rim along both edges of each band, carried across where it lies on top, the face
+    // within sunk; and a groove where the lower band meets the one on top.
+    const decor = (x, y, so, c) => {
+      if (y < yTip - 2 || y > cy + Rs + 2) return 0;
+      const [over, under] = sides_(x, y);
+      const own = over > -0.2 ? over : under;
+      if (own < -0.5) return 0;
+      let g = 0;
+      if (over <= 0 && under > 0) g = 2.2 * ramp(Math.min(-over + 0.25, gap - -over), c) * ramp(under - 0.4, c);
+      if (p.eng !== 'none') {
+        let face = ramp(own - rim, c);
+        if (p.eng === 'lines') { const u = (((x - y) * Math.SQRT1_2) % 3 + 3) % 3; face += 0.7 * ramp(0.45 - Math.abs(u - 1.5), c) * ramp(own - rim - 1.2, c); }
+        else if (p.eng === 'dots') {
+          const row = Math.round(y / 4.33), xo2 = (((row % 2) + 2) % 2) * 2.5, col = Math.round((x - xo2) / 5);
+          face += 0.7 * ramp(1.1 - Math.hypot(x - xo2 - col * 5, y - row * 4.33), c) * ramp(own - rim - 2, c);
+        }
+        g = Math.max(g, face);
+      }
+      return g;
+    };
+    return {prims: P, feet: [{x: 0, w: fw}], decor, ownDecor: true, relief};
   },
   pointed(cs, K) {
     const row = cs.filter(c => !c.apart), P = [], w = p.armW, bw = Math.max(w * 2, 18);
@@ -744,7 +780,7 @@ function frameDesign() {
     post.push(rectP(c.x - K.Wt / 2, c.y - 0.5, c.x + K.Wt / 2, c.y + K.ht));
   }
   // Below the base top only the tenons go on.
-  const Df = p.Hb - FLOOR - 0.6;
+  const Df = baseTop() - FLOOR - 0.6;
   let bb = [Infinity, Infinity, -Infinity, -Infinity];
   for (const pr of prims) bb = [Math.min(bb[0], pr.bb[0]), Math.min(bb[1], pr.bb[1]), Math.max(bb[2], pr.bb[2]), Math.max(bb[3], pr.bb[3])];
   cuts.push(rectP(bb[0] - 5, bb[1] - 5, bb[2] + 5, 0));
@@ -752,8 +788,8 @@ function frameDesign() {
   for (const f of feet) post.push(rectP(f.x - f.tw / 2, -Df, f.x + f.tw / 2, 0.6));
   for (const pr of post) bb = [Math.min(bb[0], pr.bb[0]), Math.min(bb[1], pr.bb[1]), Math.max(bb[2], pr.bb[2]), Math.max(bb[3], pr.bb[3])];
   bb = [bb[0] - 1, Math.max(bb[1], -Df) - 1, bb[2] + 1, bb[3] + 1];
-  const extra = d.decor;
-  const decor = (x, y, so, c) => {
+  const extra = d.decor, relief = d.relief;
+  const decor = d.ownDecor ? (x, y, so, c) => y < 1 ? 0 : extra(x, y, so, c) : (x, y, so, c) => {
     if (p.eng === 'none' || y < 1) return 0;
     let g = 0;
     if (p.eng === 'outline') g = ramp(0.45 - Math.abs(so - INSET), c);
@@ -768,8 +804,8 @@ function frameDesign() {
   const T = p.T;
   const obj = {prims, cuts, post, bb, R: 6, keep: {x: [], y: []},
     height: (x, y, s, so, c) => {
-      let h = T * ramp(s, c);
-      if (so > 1 && h > 0) h -= p.engD * decor(x, y, so, c) * ramp(so - 1, c);
+      let h = (T - (relief ? relief(x, y, c) : 0)) * ramp(s, c);
+      if (so > 1 && h > 0) h = Math.max(h - p.engD * decor(x, y, so, c) * ramp(so - 1, c), 0.35 * T * ramp(s, c));
       return h;
     }};
   for (const c of cs) { obj.keep.x.push([c.x - K.sw / 2, c.x + K.sw / 2]); obj.keep.y.push([c.y - PAD, c.y + K.ht]); }
@@ -782,8 +818,9 @@ function frameDesign() {
 function baseDesigns(feet, frameW, frameH) {
   const pct = p.baseP / 100, Hb = p.Hb, two = feet.length > 1, out = [];
   const pocket = f => ({hx: (f.tw + p.jfit + 2 * FINE) / 2, hy: (p.T + p.jfit + FINE) / 2});
-  const make = (cx, outline, across, pockets, kind) => {
-    const bw = clamp(across * 0.1, 5, 10), Rmid = across / 2 - 5 - bw / 2;
+  const make = (cx, outline, across, pockets, kind, upper) => {
+    const H2 = baseTop() - Hb;
+    const bw = clamp(across * (upper ? 0.06 : 0.1), 5, 10), Rmid = across / 2 - 5 - bw / 2;
     const N = Math.max(6, Math.round(2 * Math.PI * Math.max(Rmid, 5) / (bw * 1.7))), lam = kind === 'plinth' ? bw * 1.7 : 2 * Math.PI * Math.max(Rmid, 5) / N;
     const starF = polySd(starPts(0, 0, bw * 0.42, bw * 0.42 / Math.sqrt(3), 6));
     const decor = (x, y, so, c) => {
@@ -798,13 +835,32 @@ function baseDesigns(feet, frameW, frameH) {
       }
       return 0;
     };
+    const bw2 = 5, R2 = upper ? upper.rm : 1, lam2 = Math.max(6, 2 * Math.PI * R2 / Math.max(6, Math.round(2 * Math.PI * R2 / 9)));
+    const star2 = polySd(starPts(0, 0, bw2 * 0.45, bw2 * 0.45 / Math.sqrt(3), 6));
+    const decor2 = (v, x, y, c) => {
+      if (Math.abs(v) > bw2 / 2 + 1) return 0;
+      const u = Math.atan2(y, x) * R2, du = ((u % lam2) + lam2) % lam2 - lam2 / 2;
+      switch (p.beng) {
+        case 'border': return Math.max(ramp(0.45 - Math.abs(v + bw2 / 2 - 0.5), c), ramp(0.45 - Math.abs(v - bw2 / 2 + 0.5), c));
+        case 'dots': return ramp(bw2 * 0.24 - Math.hypot(du, v), c);
+        case 'waves': return ramp(0.45 - Math.abs(v - bw2 * 0.3 * Math.sin(2 * Math.PI * u / lam2)), c);
+        case 'stars': return ramp(star2(du, v), c);
+      }
+      return 0;
+    };
     const ox = outline.bb;
     const obj = {prims: [outline], cuts: [], bb: [ox[0] - 1, ox[1] - 1, ox[2] + 1, ox[3] + 1], R: 8, keep: {x: [], y: []},
       height: (x, y, s, so, c) => {
         const r = ramp(s, c);
         if (r <= 0) return 0;
         let h = r * Math.min(Hb, Hb - CH + Math.max(s, 0));
-        if (p.beng !== 'none' && so > 4) h -= p.engD * decor(x, y, so, c);
+        const s2 = upper ? upper.f(x, y) : -1e3;
+        if (s2 > -c) {
+          // The upper step, with its own border band round its top.
+          const r2 = ramp(s2, c);
+          h += r2 * Math.min(H2, H2 - CH + Math.max(s2, 0));
+          if (p.beng !== 'none' && s2 > 3) { const v = s2 - 3 - bw2 / 2; h -= p.engD * r2 * decor2(v, x, y, c); }
+        } else if (p.beng !== 'none' && so > 4) h -= p.engD * decor(x, y, so, c);
         for (const pk of pockets) { const ps = rectSd(pk.x - pk.hx, -pk.hy, pk.x + pk.hx, pk.hy, x, y); if (ps > -c) h -= (h - FLOOR) * ramp(ps, c); }
         return h;
       }};
@@ -819,11 +875,17 @@ function baseDesigns(feet, frameW, frameH) {
     make(cx, outline, dp, feet.map(f => ({x: f.x - cx, ...pocket(f)})), 'plinth');
   } else for (const f of feet) {
     const across = Math.max((two ? clamp(0.25 * frameW, 50, 120) : clamp(Math.max(0.42 * frameW, 0.48 * (frameH + 30)), 70, 230)) * pct, f.tw + 26, p.T + 30);
-    let outline;
-    if (p.base === 'round') outline = discP(0, 0, across / 2);
-    else if (p.base === 'hex') { const R = across / Math.sqrt(3); outline = polyP(Array.from({length: 6}, (_, q) => [R * Math.cos(q * Math.PI / 3), R * Math.sin(q * Math.PI / 3)])); }
-    else { const r = 6, a = across / 2; outline = {bb: [-a, -a, a, a], f: (x, y) => rectSd(-a + r, -a + r, a - r, a - r, x, y) + r}; }
-    make(f.x, outline, across, [{x: 0, ...pocket(f)}], p.base);
+    const shapeOf = A => {
+      if (p.base === 'round') return discP(0, 0, A / 2);
+      if (p.base === 'hex') { const R = A / Math.sqrt(3); return polyP(Array.from({length: 6}, (_, q) => [R * Math.cos(q * Math.PI / 3), R * Math.sin(q * Math.PI / 3)])); }
+      const r = 6, a = A / 2; return {bb: [-a, -a, a, a], f: (x, y) => rectSd(-a + r, -a + r, a - r, a - r, x, y) + r};
+    };
+    let upper = null;
+    if (stepped()) {
+      const A2 = Math.min(Math.max(0.56 * across, f.tw + 24, p.T + 26), across - 24);
+      upper = {...shapeOf(A2), rm: A2 / 2 - 5.5};
+    }
+    make(f.x, shapeOf(across), across, [{x: 0, ...pocket(f)}], p.base, upper);
   }
   return out;
 }
@@ -852,9 +914,9 @@ function build(preview) {
   const pieceName = (what, k, n) => n > 1 ? `${what}, part ${k + 1} of ${n}` : what;
   if (preview) {
     if (p.view === 'assembled') {
-      for (const pc of frame) look.push({sheets: transform([pc.sheet], (x, y, z) => [x, p.T / 2 - z, y + p.Hb]), colour: c1});
+      for (const pc of frame) look.push({sheets: transform([pc.sheet], (x, y, z) => [x, p.T / 2 - z, y + baseTop()]), colour: c1});
       for (const b of bases) for (const pc of b.pieces) look.push({sheets: Lamp.moved([pc.sheet], b.cx), colour: c1});
-      for (const cd of cands) look.push({sheets: Lamp.moved(cup.sheets, cd.x, 0, cd.y + p.Hb), colour: c2});
+      for (const cd of cands) look.push({sheets: Lamp.moved(cup.sheets, cd.x, 0, cd.y + baseTop()), colour: c2});
     } else {
       let y = obj.bb[1] - 12;
       frame.forEach(pc => look.push({sheets: Lamp.moved([pc.sheet], pc.ix * 14, pc.iy * 14), colour: c1}));
@@ -889,11 +951,11 @@ function build(preview) {
   for (let k = 1; k < sorted.length; ++k) closest = Math.min(closest, sorted[k] - sorted[k - 1]);
   if (closest < 2 * K.Rmax + 1.5) problems.push(`The cups are ${(2 * K.Rmax).toFixed(0)} mm across but only ${closest.toFixed(0)} mm apart; make the spacing bigger.`);
   if (p.drip !== 'none' && closest < 2 * K.Rmax + 1.5) {}
-  const span = Math.max(...bases.map(b => b.across)) / 2, tall = fH + p.Hb + cup.height;
+  const span = Math.max(...bases.map(b => b.across)) / 2, tall = fH + baseTop() + cup.height;
   if (feet.length === 1 && span < 0.2 * tall) problems.push(`The base is small for a menorah ${tall.toFixed(0)} mm tall and may tip forwards; make the base bigger.`);
   if (p.T < 6 && fH > 150) problems.push('A frame under 6 mm thick is springy this tall; make it thicker.');
   const nParts = frame.length + bases.reduce((a, b) => a + b.pieces.length, 0);
-  const note = `${p.kind === 'hanukkah' ? 'Menorah' : 'Candle bridge'} ${fW.toFixed(0)} × ${(fH + p.Hb + cup.height).toFixed(0)} mm with its cups · `
+  const note = `${p.kind === 'hanukkah' ? 'Menorah' : 'Candle bridge'} ${fW.toFixed(0)} × ${(fH + baseTop() + cup.height).toFixed(0)} mm with its cups · `
     + `frame in ${frame.length} part${frame.length > 1 ? 's' : ''}${plan.pegs ? ` with ${plan.pegs} peg${plan.pegs > 1 ? 's' : ''}` : ''} · ${bases.length > 1 ? `${bases.length} bases` : 'base'} · `
     + `${cands.length} cups for ${(p.dia).toFixed(1)} mm candles, ${(2 * K.Rmax).toFixed(0)} mm across · ${nParts + cands.length} pieces`
     + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
@@ -930,7 +992,7 @@ seg('shape', v => {
   if (isArch() && !was) p.base = 'plinth';
   else if (!isArch() && was && p.base === 'plinth') p.base = 'hex';
 });
-seg('eng', v => p.eng = v); seg('base', v => p.base = v); seg('beng', v => p.beng = v); seg('view', v => p.view = v);
+seg('eng', v => p.eng = v); seg('base', v => p.base = v); seg('tier', v => p.tier = v); seg('beng', v => p.beng = v); seg('view', v => p.view = v);
 slider($('countSliders'), 'n', 'Candles', 3, 12, 1);
 const cs_ = $('candleSliders');
 slider(cs_, 'dia', 'Candle, mm', 8, 45, 0.1);
@@ -951,7 +1013,8 @@ for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update()
 let timer = 0;
 function update() {
   const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
-  for (const k of ['kind', 'sham', 'n', 'candle', 'cup', 'drip', 'shape', 'arm', 'scene', 'rise', 'eng', 'base', 'beng', 'view']) on(k, p[k]);
+  for (const k of ['kind', 'sham', 'n', 'candle', 'cup', 'drip', 'shape', 'arm', 'scene', 'rise', 'eng', 'base', 'tier', 'beng', 'view']) on(k, p[k]);
+  $('tierSeg').classList.toggle('hidden', p.base === 'plinth');
   const han = p.kind === 'hanukkah';
   $('shamSeg').classList.toggle('hidden', !han);
   $('countRow').classList.toggle('hidden', han);
@@ -962,7 +1025,7 @@ function update() {
   $('candleTip').textContent = CANDLES[p.candle].tip;
   $('shapeTip').textContent = han && (isArch() || p.rise === 'peak')
     ? 'On this shape the eight lights stand at different heights. Many keep them all in one row at one height; choose a classic shape and All one height for that.'
-    : p.shape === 'star' ? 'The candles stand along the top edges of the star, the shamash on its top point. The star is as big as the candles need.'
+    : p.shape === 'star' ? 'Two woven bands: the candles stand along the top edge of the lower triangle, the shamash on the top point. Arm width sets how wide the bands are; the star is as big as the candles need.'
     : isArch() ? 'Arches stand on two feet; a long plinth joins them.' : '';
   const split = lastBuilt && (lastBuilt.frame.length > 1 || lastBuilt.bases.some(b => b.pieces.length > 1));
   $('steps').innerHTML = [
