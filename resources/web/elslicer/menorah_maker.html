@@ -67,6 +67,13 @@
   <div class="seg"><button data-beng="none">Plain</button><button data-beng="border">Border</button><button data-beng="dots">Dots</button><button data-beng="waves">Waves</button><button data-beng="stars">Stars</button></div>
   <div id="baseSliders"></div>
 
+  <h3>Printing</h3>
+  <div class="seg"><button data-split="one">One piece</button><button data-split="pieces">In pieces</button></div>
+  <p class="tip">One piece: the frame is kept to your bed, with the candles closer together or lower if it has to be. In pieces: it splits into parts that lock together with round pegs, so it can be bigger, or print on a smaller printer.</p>
+  <p class="group">Spare cups</p>
+  <div class="seg" id="spareSeg"><button data-spare="hanukkah">Hanukkah</button><button data-spare="taper">Tapers</button><button data-spare="tealight">Tea lights</button><button data-spare="led">LED bulbs</button></div>
+  <p class="tip">Every cup pushes onto the same tab, so you can swap them: candles tonight, LED bulbs tomorrow. Pick any spare sets to print with it, as many as you like; they need the spacing to be at least as wide as they are. Add only the cups makes more for a frame you have already printed, at the same thickness.</p>
+
   <h3>Fit</h3>
   <div id="fitSliders"></div>
   <p class="tip">The gap at every joint: the frame foot in the base, each cup on its tab, and the pegs between frame parts. Raise it if parts are too tight to push together.</p>
@@ -84,6 +91,7 @@
   <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
   <div class="footer">
     <button id="cancel">Cancel</button>
+    <button id="addCups">Add only the cups</button>
     <button id="add" class="primary">Add to plate</button>
   </div>
 </div>
@@ -116,7 +124,7 @@ const CANDLES = {
 const ARCHES = ['pointed', 'stepped', 'stars', 'scene'];
 const DEFAULTS = {kind: 'hanukkah', sham: 'raised', n: 7, candle: 'hanukkah', dia: 10.5, fit: 0.3, depth: 12, cup: 'plain', drip: 'none',
   shape: 'arms', arm: 'round', scene: 'forest', rise: 'level', s: 28, Y: 140, armW: 10, T: 8, eng: 'outline', engD: 0.8,
-  base: 'hex', tier: 'two', beng: 'border', baseP: 100, Hb: 14, jfit: 0.25, c1: '#c9a54a', c2: '#ece6d6', view: 'assembled'};
+  split: 'one', spares: '', base: 'hex', tier: 'two', beng: 'border', baseP: 100, Hb: 14, jfit: 0.25, c1: '#c9a54a', c2: '#ece6d6', view: 'assembled'};
 const p = {...DEFAULTS};
 const PAD = 6;              // the seat under each cup, mm tall
 const FINE = 0.3;           // grid step of the frame and base as added to the plate
@@ -359,14 +367,16 @@ const fitsBed = (w, h, bed) => (w <= bed[0] && h <= bed[1]) || (h <= bed[0] && w
 // ---------------------------------------------------------------------------------------------------------------
 // The cups: a collar round a slot that fits over the tab on top of the frame, a roof over the slot at 45°, and the
 // cup on top, with a drip dish or a bobeche if wanted. Every slope that hangs out is at 45° or steeper.
-function cupDims() {
-  const C = CANDLES[p.candle], D = p.dia + p.fit, wall = C.wall, Rb = D / 2 + wall;
-  const hy = (p.T + p.jfit) / 2, ht = Rb > 12 ? 8 : 6;
-  const Wt = clamp(2 * Math.sqrt(Math.max(0, (Rb - 1.4) ** 2 - hy * hy)) - p.jfit - FINE, 6, 30);
+// Every frame has the same tab and every cup the same slot, whatever the candle, so cups made at any time for any
+// candle push onto any frame of the same thickness. A cup too narrow round the slot gets a wider collar.
+const TAB = 7, TAB_H = 6;
+function cupDims(kind = p.candle, dia = p.dia, depth = p.depth) {
+  const C = CANDLES[kind], D = dia + p.fit, wall = C.wall, Rb = D / 2 + wall;
+  const hy = (p.T + p.jfit) / 2, ht = TAB_H, Wt = TAB;
   const hx = (Wt + p.jfit + FINE) / 2, Rc = Math.max(Rb, Math.hypot(hx, hy) + 1.4);
   const hs = ht + 0.4, g = hy - 0.3;
   const extra = clamp(0.35 * D, 6, 12);
-  const out = {D, wall, Rb, Rc, hx, hy, ht, Wt, hs, g, extra};
+  const out = {D, wall, Rb, Rc, hx, hy, ht, Wt, hs, g, extra, depth};
   out.Rmax = Math.max(Rc, Rb + (p.cup === 'flared' ? 3 : p.cup === 'tulip' ? Math.min(3, 0.12 * D) : 0.5), p.drip !== 'none' ? Rb + extra : 0);
   out.sw = Math.max(Wt + 6, p.armW + 2);
   return out;
@@ -410,7 +420,7 @@ function cupSheets(cd, preview) {
   // The cup, turned: the outside up from the roof, and the inside down the axis, across the floor and up the wall.
   const z0 = hs + g - 0.2, zt = hs + g + 0.5, zb = zt + Math.abs(Rb - Rc);
   const zf = Math.max(hs + g + 1.6, Rc < Rb ? zb : 0);
-  let ztop = zf + p.depth;
+  let ztop = zf + cd.depth;
   const Rd = Rb + cd.extra, zfl = zb + (Rd - Rb);
   if (p.drip === 'dish') ztop = Math.max(ztop, zfl + 2.5);
   let bulge = p.cup === 'tulip' ? Math.min(3, 0.12 * D) : 0;
@@ -579,10 +589,23 @@ const SHAPES = {
     const h = Math.max(right.length, left.length, 1), need = (h - 1) * s + K.sw + 6;
     let Rs = Math.max(70, need / 0.5774), bw = 0;
     for (let k = 0; k < 3; ++k) { bw = clamp(0.15 * Rs * wk, 10, 40); Rs = Math.max(70, (need + 0.3 * bw) / 0.5774); }
+    // To print in one piece the star is only as tall as the bed allows, and the top edge reaches out past its
+    // corners to carry the outer cups.
+    if (p.split === 'one') {
+      const bed = printer.bed || [256, 256], L = Math.max(bed[0], bed[1]) - 8;
+      const tall = L - (baseTop() - FLOOR - 0.6) - 26 - PAD - K.ht - 6;
+      Rs = Math.min(Rs, Math.max(60, tall / 2));
+    }
     bw = clamp(0.15 * Rs * wk, 10, 40);
-    const cy = Math.max(p.Y - PAD + 2 - Rs / 2, Rs + 26), ye = cy + Rs / 2, xo = 0.866 * Rs - K.sw / 2 - 3 - 0.3 * bw;
+    const cy = p.split === 'one' ? Rs + 26 : Math.max(p.Y - PAD + 2 - Rs / 2, Rs + 26), ye = cy + Rs / 2;
+    const xo = Math.max(0.866 * Rs - K.sw / 2 - 3 - 0.3 * bw, 0.2887 * Rs + K.sw / 2 + 4 + (h - 1) * s);
     right.forEach((c, k) => { c.x = xo - (right.length - 1 - k) * s; c.y = ye - 2 + PAD; });
     left.forEach((c, k) => { c.x = -(xo - (left.length - 1 - k) * s); c.y = ye - 2 + PAD; });
+    const xEnd = xo + K.sw / 2 + 3, xTip = 0.866 * Rs;
+    if (xEnd > xTip - 2) for (const sg of [-1, 1]) {
+      const d = 0.75 * bw, x0 = 0.5 * Rs;
+      P.push(polyP([[sg * x0, ye], [sg * xEnd, ye], [sg * (xEnd - d * 0.577), ye - d], [sg * x0, ye - d]].map(q => q)));
+    }
     const w = Math.max(7, K.sw * 0.6);
     if (ctr) { ctr.x = 0; ctr.y = cy + Rs + PAD - 4; P.push(rectP(-w / 2, cy + Rs - 2 * bw, w / 2, ctr.y - PAD + 1)); }
     for (const c of cs) if (c.apart) { c.x = 0.866 * Rs + 0.7 * s; c.y = ye + riseBy(); }
@@ -897,19 +920,58 @@ const transform = (sheets, fn) => sheets.map(s => {
   return {...s, pos};
 });
 
-function build(preview) {
+const fitsOne = (w, h, bed) => fitsBed(w + 8, h + 8, bed);
+// For one piece: the spacing and the height drawn in until the frame fits the bed, no closer than the cups allow.
+function fitDesign(bed, problems) {
+  const s0 = p.s, Y0 = p.Y;
+  let d = frameDesign();
+  if (p.split !== 'one' || p.shape === 'star') return d;
+  const size = o => [o.bb[2] - o.bb[0], o.bb[3] - o.bb[1]];
+  const L = Math.max(bed[0], bed[1]) - 8, S = Math.min(bed[0], bed[1]) - 8, sMin = 2 * d.K.Rmax + 2;
+  for (let k = 0; k < 8 && !fitsOne(...size(d.obj), bed); ++k) {
+    const [w, h] = size(d.obj), wide = w >= h, [tw, th] = wide ? [L, S] : [S, L];
+    if (w > tw) p.s = Math.max(sMin, p.s * (tw - 2) / w);
+    if (h > th) p.Y = Math.max(70, p.Y - (h - th) - 2);
+    d = frameDesign();
+  }
+  if (!fitsOne(...size(d.obj), bed)) {
+    // It can't be done: keep the sizes as set and split.
+    p.s = s0; p.Y = Y0; d = frameDesign();
+    problems.push(`These cups are too wide for all the candles to fit in one piece on your ${bed[0]} × ${bed[1]} mm bed, so it splits into parts.`);
+  } else if (p.s !== s0 || p.Y !== Y0) problems.push(`To print in one piece on your ${bed[0]} × ${bed[1]} mm bed, the candles are ${p.s.toFixed(0)} mm apart${p.Y !== Y0 ? ` and ${p.Y.toFixed(0)} mm high` : ''}. Choose In pieces to keep your sizes.`);
+  d.restore = () => { p.s = s0; p.Y = Y0; };
+  return d;
+}
+// For pieces: a bed small enough that the frame splits into at least two parts.
+function pieceBed(obj, bed) {
+  if (p.split !== 'pieces') return bed;
+  const w = obj.bb[2] - obj.bb[0], h = obj.bb[3] - obj.bb[1], reach = 2.3 * obj.R + 3;
+  const side = Math.max(Math.min(w, h) + 10, Math.max(w, h) / 2 + reach + 12);
+  return [Math.min(bed[0], side), Math.min(bed[1], side)];
+}
+
+function build(preview, cupsOnly = false) {
   const t0 = performance.now(), problems = [];
   const bed = printer.bed || [256, 256];
-  const {obj, cands, feet, K, Df} = frameDesign();
+  const fd = fitDesign(bed, problems);
+  try { return buildFrom(fd, preview, problems, bed, t0, cupsOnly); } finally { if (fd.restore) fd.restore(); }
+}
+function buildFrom(fd, preview, problems, bed, t0, cupsOnly) {
+  const {obj, cands, feet, K, Df} = fd;
   const fW = obj.bb[2] - obj.bb[0], fH = obj.bb[3];
   const area = fW * (obj.bb[3] - obj.bb[1]);
   const c = preview ? Math.max(0.45, Math.sqrt(area / 250000)) : (TEST_STEP || FINE);
-  const plan = planSplit(obj, bed), frame = buildPieces(obj, plan, c);
+  const plan = planSplit(obj, pieceBed(obj, bed)), frame = cupsOnly ? [] : buildPieces(obj, plan, c);
   const bases = baseDesigns(feet, fW, fH).map(b => {
     const bp = planSplit(b.obj, bed);
-    return {...b, plan: bp, pieces: buildPieces(b.obj, bp, preview ? Math.max(0.6, b.across / 300) : (TEST_STEP || FINE))};
+    return {...b, plan: bp, pieces: cupsOnly ? [] : buildPieces(b.obj, bp, preview ? Math.max(0.6, b.across / 300) : (TEST_STEP || FINE))};
   });
   const cup = cupSheets(K, preview);
+  const NAMES = {hanukkah: 'Hanukkah candle', taper: 'Taper', tealight: 'Tea light', led: 'LED bulb'};
+  const spares = (p.spares ? p.spares.split(',') : []).filter(k => CANDLES[k]).map(k => {
+    const C = CANDLES[k], Kd = cupDims(k, C.dia, C.depth);
+    return {name: NAMES[k], K: Kd, cup: cupSheets(Kd, preview)};
+  });
   const c1 = hexColour(p.c1), c2 = hexColour(p.c2), look = [], objects = [];
   const pieceName = (what, k, n) => n > 1 ? `${what}, part ${k + 1} of ${n}` : what;
   if (preview) {
@@ -929,6 +991,11 @@ function build(preview) {
       y -= Math.max(...bases.map(b => b.across), 40) + 16;
       const step = 2 * K.Rmax + 6;
       cands.forEach((cd, k) => look.push({sheets: Lamp.moved(cup.sheets, obj.bb[0] + K.Rmax + k * step, y - K.Rmax, 0), colour: c2}));
+      let prev = K.Rmax;
+      for (const sp of spares) {
+        const st = 2 * sp.K.Rmax + 6; y -= prev + sp.K.Rmax + 10; prev = sp.K.Rmax;
+        cands.forEach((cd, k) => look.push({sheets: Lamp.moved(sp.cup.sheets, obj.bb[0] + sp.K.Rmax + k * st, y, 0), colour: c2}));
+      }
     }
   } else {
     // Parts that only fit the bed turned a quarter turn are added turned.
@@ -940,6 +1007,7 @@ function build(preview) {
     bases.forEach((b, n) => b.pieces.forEach((pc, k) => objects.push({name: pieceName(bases.length > 1 ? `Base ${n + 1}` : 'Base', k, b.pieces.length), parts: [{name: 'Base', sheets: laid(pc)}]})));
     let n = 0;
     for (const cd of cands) objects.push({name: cd.sham ? 'Shamash cup' : `Cup ${++n}`, parts: [{name: 'Cup', sheets: cup.sheets}]});
+    for (const sp of spares) { n = 0; for (const cd of cands) objects.push({name: `${sp.name} ${cd.sham ? 'shamash cup' : `cup ${++n}`}`, parts: [{name: 'Cup', sheets: sp.cup.sheets}]}); }
   }
   // What might go wrong.
   for (const pc of [...frame, ...bases.flatMap(b => b.pieces)])
@@ -950,14 +1018,14 @@ function build(preview) {
   let closest = Infinity;
   for (let k = 1; k < sorted.length; ++k) closest = Math.min(closest, sorted[k] - sorted[k - 1]);
   if (closest < 2 * K.Rmax + 1.5) problems.push(`The cups are ${(2 * K.Rmax).toFixed(0)} mm across but only ${closest.toFixed(0)} mm apart; make the spacing bigger.`);
-  if (p.drip !== 'none' && closest < 2 * K.Rmax + 1.5) {}
+  for (const sp of spares) if (closest < 2 * sp.K.Rmax + 1.5) problems.push(`The spare ${sp.name.toLowerCase()} cups are ${(2 * sp.K.Rmax).toFixed(0)} mm across but the candles are ${closest.toFixed(0)} mm apart, so they won't all fit side by side; make the spacing bigger.`);
   const span = Math.max(...bases.map(b => b.across)) / 2, tall = fH + baseTop() + cup.height;
   if (feet.length === 1 && span < 0.2 * tall) problems.push(`The base is small for a menorah ${tall.toFixed(0)} mm tall and may tip forwards; make the base bigger.`);
   if (p.T < 6 && fH > 150) problems.push('A frame under 6 mm thick is springy this tall; make it thicker.');
   const nParts = frame.length + bases.reduce((a, b) => a + b.pieces.length, 0);
   const note = `${p.kind === 'hanukkah' ? 'Menorah' : 'Candle bridge'} ${fW.toFixed(0)} × ${(fH + baseTop() + cup.height).toFixed(0)} mm with its cups · `
     + `frame in ${frame.length} part${frame.length > 1 ? 's' : ''}${plan.pegs ? ` with ${plan.pegs} peg${plan.pegs > 1 ? 's' : ''}` : ''} · ${bases.length > 1 ? `${bases.length} bases` : 'base'} · `
-    + `${cands.length} cups for ${(p.dia).toFixed(1)} mm candles, ${(2 * K.Rmax).toFixed(0)} mm across · ${nParts + cands.length} pieces`
+    + `${cands.length} cups for ${(p.dia).toFixed(1)} mm candles, ${(2 * K.Rmax).toFixed(0)} mm across ${spares.map(sp => ` · ${cands.length} spare ${sp.name.toLowerCase()} cups`).join('')} · ${nParts + cands.length * (1 + spares.length)} pieces`
     + (preview ? ` · drawn in ${Math.round(performance.now() - t0)} ms` : '');
   return {look, objects, problems, note, frame, bases, plan};
 }
@@ -992,7 +1060,7 @@ seg('shape', v => {
   if (isArch() && !was) p.base = 'plinth';
   else if (!isArch() && was && p.base === 'plinth') p.base = 'hex';
 });
-seg('eng', v => p.eng = v); seg('base', v => p.base = v); seg('tier', v => p.tier = v); seg('beng', v => p.beng = v); seg('view', v => p.view = v);
+seg('eng', v => p.eng = v); seg('base', v => p.base = v); seg('tier', v => p.tier = v); seg('split', v => p.split = v); seg('spare', v => { const S = new Set(p.spares ? p.spares.split(',') : []); S.has(v) ? S.delete(v) : S.add(v); p.spares = Object.keys(CANDLES).filter(k => S.has(k)).join(','); }); seg('beng', v => p.beng = v); seg('view', v => p.view = v);
 slider($('countSliders'), 'n', 'Candles', 3, 12, 1);
 const cs_ = $('candleSliders');
 slider(cs_, 'dia', 'Candle, mm', 8, 45, 0.1);
@@ -1013,7 +1081,8 @@ for (const k of ['c1', 'c2']) $(k).oninput = () => { p[k] = $(k).value; update()
 let timer = 0;
 function update() {
   const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
-  for (const k of ['kind', 'sham', 'n', 'candle', 'cup', 'drip', 'shape', 'arm', 'scene', 'rise', 'eng', 'base', 'tier', 'beng', 'view']) on(k, p[k]);
+  for (const k of ['kind', 'sham', 'n', 'candle', 'cup', 'drip', 'shape', 'arm', 'scene', 'rise', 'eng', 'base', 'tier', 'beng', 'view', 'split']) on(k, p[k]);
+  for (const b of document.querySelectorAll('[data-spare]')) b.classList.toggle('on', p.spares.split(',').includes(b.dataset.spare));
   $('tierSeg').classList.toggle('hidden', p.base === 'plinth');
   const han = p.kind === 'hanukkah';
   $('shamSeg').classList.toggle('hidden', !han);
@@ -1025,7 +1094,7 @@ function update() {
   $('candleTip').textContent = CANDLES[p.candle].tip;
   $('shapeTip').textContent = han && (isArch() || p.rise === 'peak')
     ? 'On this shape the eight lights stand at different heights. Many keep them all in one row at one height; choose a classic shape and All one height for that.'
-    : p.shape === 'star' ? 'Two woven bands: the candles stand along the top edge of the lower triangle, the shamash on the top point. Arm width sets how wide the bands are; the star is as big as the candles need.'
+    : p.shape === 'star' ? 'Two woven bands: the candles stand along the top edge of the lower triangle, the shamash on the top point. Arm width sets how wide the bands are. In one piece it is as big as your bed allows, the top edge reaching out past the corners for the outer cups; in pieces it grows as big as the candles need.'
     : isArch() ? 'Arches stand on two feet; a long plinth joins them.' : '';
   const split = lastBuilt && (lastBuilt.frame.length > 1 || lastBuilt.bases.some(b => b.pieces.length > 1));
   $('steps').innerHTML = [
@@ -1054,6 +1123,10 @@ function render() {
 }
 window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
 $('cancel').onclick = () => post({cmd: 'close'});
+$('addCups').onclick = () => {
+  const built = build(false, true), first = built.objects[0];
+  if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
+};
 $('add').onclick = () => {
   const built = build(false), first = built.objects[0];
   if (first) post(Lamp.addMessage(first.name, first.parts, built.objects.slice(1)));
