@@ -394,7 +394,11 @@ private:
             Makers::store_set(command.value("maker", ""), command.value("key", ""), command.contains("value") ? command["value"] : json());
         else if (type == "ai")
             reply({{"type", "maker_ai"}, {"id", command.contains("ai_id") ? command["ai_id"] : json()},
+#ifdef __APPLE__
                    {"error", "The AI service only answers makers opened in Elslicer on the Mac."}});
+#else
+                   {"error", "The AI service only answers makers opened in Elslicer on the computer."}});
+#endif
         else if (type == "hello") {
             m_state_dirty = true;
             done(command, true);

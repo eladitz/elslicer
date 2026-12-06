@@ -750,19 +750,55 @@ static std::string flashforge_host_name(std::string host)
     return host.substr(0, host.find_first_of(":/"));
 }
 
+#ifndef __APPLE__
+// Elslicer: only macOS needs the web view. Elsewhere the app may reach the printer itself, and the hidden
+// view never answers on Windows, which let a print be sent to a printer still showing the last one as finished.
+// Answers on the main thread, as the web view does.
+static void post_to_flashforge(const std::string& host, const std::string& path, const std::string& body,
+                               std::function<void(bool, const std::string&, const std::string&)> done)
+{
+    auto finish = [done = std::move(done)](bool ok, std::string reply, std::string error) {
+        wxGetApp().CallAfter([=] { done(ok, reply, error); });
+    };
+    Http::post("http://" + host + ":8898" + path)
+        .header("Content-Type", "application/json")
+        .set_post_body(body)
+        .timeout_connect(5)
+        .timeout_max(10)
+        .on_complete([finish](std::string reply, unsigned) {
+            const json parsed = json::parse(reply, nullptr, false);
+            if (parsed.is_object() && parsed.value("code", 0) != 0)
+                finish(false, "", parsed.value("message", "the printer refused the request"));
+            else
+                finish(true, reply, "");
+        })
+        .on_error([finish](std::string, std::string, unsigned) { finish(false, "", "the printer didn't answer"); })
+        .perform();
+}
+#endif
+
 void send_flashforge_control(const std::string& print_host, const std::string& serial, const std::string& code, const std::string& command, const json& args,
                              std::function<void(bool, const std::string&, const std::string&)> done)
 {
+    const std::string body = json{{"serialNumber", serial}, {"checkCode", code}, {"payload", {{"cmd", command}, {"args", args}}}}.dump();
+#ifdef __APPLE__
     static FlashforgeWebBridge bridge("/control");
-    bridge.request(flashforge_host_name(print_host), json{{"serialNumber", serial}, {"checkCode", code}, {"payload", {{"cmd", command}, {"args", args}}}}.dump(),
-                   std::move(done));
+    bridge.request(flashforge_host_name(print_host), body, std::move(done));
+#else
+    post_to_flashforge(flashforge_host_name(print_host), "/control", body, std::move(done));
+#endif
 }
 
 void read_flashforge_details(const std::string& print_host, const std::string& serial, const std::string& code,
                              std::function<void(bool, const std::string&, const std::string&)> done)
 {
+    const std::string body = json{{"serialNumber", serial}, {"checkCode", code}}.dump();
+#ifdef __APPLE__
     static FlashforgeWebBridge bridge("/detail");
-    bridge.request(flashforge_host_name(print_host), json{{"serialNumber", serial}, {"checkCode", code}}.dump(), std::move(done));
+    bridge.request(flashforge_host_name(print_host), body, std::move(done));
+#else
+    post_to_flashforge(flashforge_host_name(print_host), "/detail", body, std::move(done));
+#endif
 }
 
 void capture_flashforge_photo(const std::string& print_host, std::function<void(bool ok, const std::string& jpeg_base64, const std::string& error)> done)

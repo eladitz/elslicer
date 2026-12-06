@@ -236,7 +236,7 @@ function describeAI() {
   const p = aiSettings && aiSettings.providers.find(p => p.id === aiSettings.choice.provider);
   let text = 'Answers from Elslicer itself: its settings, their explanations and common fixes.';
   if (aiReady()) text = p.kind === 'apple' ? 'Answers with Apple\'s model on this Mac, from Elslicer\'s own settings and fixes. Free, and nothing leaves your Mac.'
-    : p.local ? `Answers with ${p.label}, from Elslicer's own settings and fixes. Free, and nothing leaves your Mac.`
+    : p.local ? `Answers with ${p.label}, from Elslicer's own settings and fixes. Free, and nothing leaves ${aiSettings.device || 'your computer'}.`
     : `Answers with ${p.label} (${aiSettings.choice.model}), from Elslicer's own settings and fixes. Each question is sent to ${p.label}.`;
   else if (p && p.kind === 'apple' && aiPanel.apple && !aiPanel.apple.ok) text += ' ' + aiPanel.apple.reason;
   $('sub').textContent = text;

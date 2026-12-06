@@ -32,7 +32,7 @@
 
 <section id="keyView" class="panel hidden">
   <h2>AI service</h2>
-  <p class="muted">AI setup needs a large model that can call tools, which Apple's on-device model can't do. Use an online service with your own API key, or Ollama or LM Studio on this Mac. Keys are stored in your Mac's Keychain.</p>
+  <p class="muted" id="serviceNote">AI setup needs a large model that can call tools. Use an online service with your own API key, or Ollama or LM Studio on your computer.</p>
   <div id="aiPanel"></div>
 </section>
 
@@ -221,9 +221,14 @@ function drawBars(bars) {
 // Which AI service answers. Saving one that works goes back to the form.
 const aiPanel = AIProvider.mount($('aiPanel'), {post, onChange: s => {
   const p = s.providers.find(p => p.id === s.choice.provider);
+  const device = s.device || 'your computer';
+  // Only the Mac has Apple's on-device model, so only there does it need saying that it can't do this.
+  $('serviceNote').textContent = (device === 'your Mac' ? 'AI setup needs a large model that can call tools, which Apple\'s on-device model can\'t do. '
+    : 'AI setup needs a large model that can call tools. ') +
+    `Use an online service with your own API key, or Ollama or LM Studio on ${device}.` + (s.key_store ? ` Keys are stored in ${s.key_store}.` : '');
   $('using').textContent = p && s.usable ? `Using ${p.label}, ${s.choice.model}` : '';
   $('costNote').textContent = !p ? '' : p.kind === 'anthropic' ? 'One request, roughly $0.10 on Opus and less on the others, billed to your API key.'
-    : p.local ? 'Runs on this Mac, so it costs nothing.' : `Billed by ${p.label}, or counted against its free allowance.`;
+    : p.local ? `Runs on ${device}, so it costs nothing.` : `Billed by ${p.label}, or counted against its free allowance.`;
   if (s.saved !== undefined && s.usable && !s.error) show('formView');
 }});
 

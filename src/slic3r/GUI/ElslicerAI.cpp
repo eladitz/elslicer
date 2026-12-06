@@ -105,18 +105,28 @@ std::string shell_quote(const std::string &text)
 
 } // namespace
 
+// Elslicer: how the user's own machine is named in the UI, so other systems aren't told about "this Mac".
+#ifdef __APPLE__
+#define ELSLICER_HERE "this Mac"
+#else
+#define ELSLICER_HERE "this computer"
+#endif
+
 const std::vector<Provider> &providers()
 {
     static const std::vector<Provider> list = {
+#ifdef __APPLE__
+        // Apple's on-device model exists only on macOS.
         {"apple", "Apple, on this Mac", Kind::Apple, "", false, true, "Free and private: runs on this Mac, nothing is sent anywhere. Needs Apple Intelligence on."},
+#endif
         {"anthropic", "Claude (Anthropic)", Kind::Anthropic, "https://api.anthropic.com/v1", true, false, "Billed to your Anthropic API key, separately from a Claude subscription."},
         {"openai", "OpenAI", Kind::OpenAI, "https://api.openai.com/v1", true, false, "Billed to your OpenAI API key."},
         {"gemini", "Google Gemini", Kind::OpenAI, "https://generativelanguage.googleapis.com/v1beta/openai", true, false, "Free tier with a daily limit, using a key from Google AI Studio."},
         {"groq", "Groq", Kind::OpenAI, "https://api.groq.com/openai/v1", true, false, "Free tier with a daily limit, using a key from console.groq.com."},
         {"openrouter", "OpenRouter", Kind::OpenAI, "https://openrouter.ai/api/v1", true, false, "Many models; those ending in :free cost nothing, with a daily limit."},
         {"mistral", "Mistral", Kind::OpenAI, "https://api.mistral.ai/v1", true, false, "Free tier with limits, using a key from console.mistral.ai."},
-        {"ollama", "Ollama, on this Mac", Kind::OpenAI, "http://localhost:11434/v1", false, true, "Free and private: runs models you download with Ollama."},
-        {"lmstudio", "LM Studio, on this Mac", Kind::OpenAI, "http://localhost:1234/v1", false, true, "Free and private: runs models you load in LM Studio."},
+        {"ollama", "Ollama, on " ELSLICER_HERE, Kind::OpenAI, "http://localhost:11434/v1", false, true, "Free and private: runs models you download with Ollama."},
+        {"lmstudio", "LM Studio, on " ELSLICER_HERE, Kind::OpenAI, "http://localhost:1234/v1", false, true, "Free and private: runs models you load in LM Studio."},
         {CUSTOM, "Other (OpenAI-compatible)", Kind::OpenAI, "", false, false, "Any service with an OpenAI-compatible chat completions API."},
     };
     return list;
@@ -134,10 +144,21 @@ Choice choice(const std::string &task)
 {
     const AppConfig *config = wxGetApp().app_config;
     Choice out{config->get(section(task), "provider"), config->get(section(task), "model"), config->get(section(task), "base_url")};
+#ifndef __APPLE__
+    // A choice carried over from a Mac, where Apple's model exists.
+    if (find_provider(out.provider) == nullptr && out.provider != CUSTOM)
+        out = {};
+#endif
     if (out.provider.empty()) {
+#ifdef __APPLE__
         // Elai starts on the free model; AI setup keeps using Claude, as before.
         out.provider = task == "elai" ? "apple" : "anthropic";
         out.model    = task == "elai" ? "on-device" : CLAUDE_MODELS[0].id;
+#else
+        // No free built-in model here: Elai gives its written answers until a service is set up.
+        out.provider = "anthropic";
+        out.model    = CLAUDE_MODELS[0].id;
+#endif
     }
     return out;
 }
@@ -492,6 +513,16 @@ json settings_message(const std::string &task)
             {"task", task},
             {"providers", list},
             {"choice", {{"provider", now.provider}, {"model", now.model}, {"base_url", now.base_url}}},
+#ifdef __APPLE__
+            {"device", "your Mac"},
+            {"key_store", "your Mac's Keychain"},
+#elif defined(_WIN32)
+            {"device", "your computer"},
+            {"key_store", "Windows Credential Manager"},
+#else
+            {"device", "your computer"},
+            {"key_store", "your system's keyring"},
+#endif
             {"usable", usable(task)}};
 }
 
@@ -510,7 +541,11 @@ bool handle_settings_message(const std::string &task, const std::string &cmd, co
         json reply = settings_message(task);
         reply["saved"] = key_ok;
         if (!key_ok)
+#ifdef __APPLE__
             reply["error"] = "The API key couldn't be saved to the Keychain.";
+#else
+            reply["error"] = "The API key couldn't be saved to the system's password store.";
+#endif
         send(reply);
     } else if (cmd == "ai_forget_key") {
         forget_key(data.value("provider", ""));
