@@ -11,6 +11,9 @@
 
 #include <nlohmann/json.hpp>
 
+class wxMenu;
+class wxEvtHandler;
+
 namespace Slic3r { namespace GUI {
 
 // What a printer reports for one of its filament slots, with the app's matching filament profile.
@@ -76,7 +79,7 @@ void show_maker(const std::string &id);
 void show_get_makers();
 // Fills a Make menu with the installed makers, the built-in Folding Box and Origami Animal, and Get More Makers;
 // it is filled again whenever makers are installed or removed. handler receives the menu commands.
-void append_make_menu(class wxMenu *menu, class wxEvtHandler *handler);
+void append_make_menu(wxMenu *menu, wxEvtHandler *handler);
 void refresh_make_menus();
 // Adds smaller copies of the selected hollow object that each fit inside the one before, like nesting dolls.
 void show_nesting_doll_dialog();

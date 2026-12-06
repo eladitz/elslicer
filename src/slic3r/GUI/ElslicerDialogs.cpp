@@ -728,8 +728,8 @@ private:
                 m_chosen.emplace_back("support_type", style == "tree" ? "tree(auto)" : "normal(auto)");
             if (const int body = form.value("body", -1); body >= 0)
                 m_chosen.emplace_back("support_filament", std::to_string(body));
-            if (const int interface = form.value("interface", -1); interface >= 0)
-                m_chosen.emplace_back("support_interface_filament", std::to_string(interface));
+            if (const int interface_body = form.value("interface", -1); interface_body >= 0)
+                m_chosen.emplace_back("support_interface_filament", std::to_string(interface_body));
         }
         json chosen = json::object();
         for (const auto &[key, value] : m_chosen)
