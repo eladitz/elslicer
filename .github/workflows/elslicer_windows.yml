@@ -1,0 +1,39 @@
+# Elslicer's Windows build: the x64 installer and portable folder, as artifacts of the run.
+# It reuses upstream's build_check_cache.yml (deps cache, build_win.bat, cpack NSIS), and
+# publishes nothing.
+name: Elslicer Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - makers-plugins-and-pause-change
+      - main
+    paths:
+      - 'deps/**'
+      - 'deps_src/**'
+      - 'cmake/**'
+      - 'src/**'
+      - '**/CMakeLists.txt'
+      - 'version.inc'
+      - 'resources/**'
+      - 'localization/**'
+      - 'build_win.bat'
+      - '.github/workflows/elslicer_windows.yml'
+      - '.github/workflows/build_*.yml'
+
+concurrency:
+  group: elslicer-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_windows:
+    name: Build Windows x64
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: windows-latest
+      arch: x64
+      compiler: clang
+      build-deps-only: false
+      force-build: false
+    secrets: inherit
