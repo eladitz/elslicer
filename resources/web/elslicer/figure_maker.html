@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Block Figures</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 340px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .fil { display: grid; grid-template-columns: 118px repeat(4, 1fr); gap: 4px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .fil span { color: var(--muted); }
+  .fil button { padding: 4px 0; font-size: 12px; }
+  .fil button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=text] { width: 100%; }
+  .field { margin: 6px 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.tip { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Block Figures</h1>
+  <p class="sub" style="margin-bottom:8px">A poseable little figure in pieces that print flat with no supports and push together. The standard size stands on the toy building bricks you already have; the bigger ones are for display.</p>
+
+  <h3>Size</h3>
+  <div class="grid" id="sizes"></div>
+
+  <h3>Face</h3>
+  <div class="seg"><button data-face="smile">Smile</button><button data-face="grin">Big grin</button><button data-face="shades">Sunglasses</button><button data-face="none">None</button></div>
+  <p class="tip">Raised from the front of the head, so it shows in one colour too, or print it in another filament below.</p>
+
+  <h3>Stand</h3>
+  <label class="check"><input type="checkbox" id="stand"> A stand with two studs for the feet</label>
+  <div class="field" id="nameBox"><input type="text" id="words" maxlength="16" placeholder="A name on the stand (optional)"></div>
+
+  <h3>Filaments</h3>
+  <div id="fils"></div>
+
+  <h3>How many</h3>
+  <div id="countSliders"></div>
+
+  <h3>Fit for your printer</h3>
+  <div id="fitSliders"></div>
+  <p class="tip"><b>Joint gap</b> is the room round every peg. The joints hold a pose by friction: if a peg is too stiff to turn, make it bigger; if a limb flops, smaller. <b>Foot hole</b> is the hole under each foot that clicks onto a stud, for the standard size only.</p>
+
+  <h3>Putting it together</h3>
+  <ol class="tip">
+    <li>Push the waist pin into the hips, then the body down onto it.</li>
+    <li>Push a leg onto each side of the hips, the peg into the hole between them.</li>
+    <li>Push the arms onto the pegs at the shoulders, hands to the front.</li>
+    <li>Press the head onto the neck. The hands hold 3.2 mm bars; the stud on top takes a brick or a hat.</li>
+  </ol>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="built">Put together</button><button data-view="print">As it prints</button></div>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+const SEG = 48;
+
+const SIZES = [[1, 'Standard', 'stands on bricks, 4.5 cm'], [2, 'Twice', '9 cm, for display'],
+  [3, 'Three times', '13 cm, for display'], [4, 'Four times', '18 cm, for display']];
+const p = {scale: 1, face: 'smile', view: 'built', copies: 1, gap: 0.12, foot: 5.0,
+  fHead: 1, fBody: 1, fLegs: 1, fFace: 1, fStand: 1};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Solids, as closed sheets; the app turns each one outside out itself. Every piece is drawn at the standard size,
+// standing, in mm (x to the figure's left, y to its back, z up from the soles), then scaled.
+// A point round a rounded rectangle: a superellipse, rounder as n falls (2 is an ellipse).
+function se(a, hx, hy, n) {
+  const c = Math.cos(a), s = Math.sin(a), e = 2 / n;
+  return [hx * Math.sign(c) * Math.abs(c) ** e, hy * Math.sign(s) * Math.abs(s) ** e];
+}
+// An upright rounded block over the heights zs, its half sizes [hx, hy] at each from sec(z).
+const loft = (cx, cy, zs, sec, n = 5) => Lamp.sheet(SEG, zs.length, true, (i, j, front) => {
+  const z = zs[j];
+  if (!front) return [cx, cy, z];
+  const [hx, hy] = sec(z), [x, y] = se(2 * Math.PI * i / SEG, hx, hy, n);
+  return [cx + x, cy + y, z];
+});
+const block = (cx, cy, hx, hy, z0, z1, n = 5) => loft(cx, cy, [z0, z1], () => [hx, hy], n);
+// The same block with a round hole of radius r up through its middle.
+const holed = (cx, cy, hx, hy, r, z0, z1, n = 5) => Lamp.sheet(SEG, 2, true, (i, j, front) => {
+  const a = 2 * Math.PI * i / SEG, [x, y] = j ? se(a, hx, hy, n) : [r * Math.cos(a), r * Math.sin(a)];
+  return [cx + x, cy + y, front ? z1 : z0];
+});
+// A round solid through the [z, radius] points of prof.
+const turned = (cx, cy, prof) => Lamp.sheet(SEG, prof.length, true, (i, j, front) => {
+  const a = 2 * Math.PI * i / SEG, [z, r] = prof[j], q = front ? r : 0;
+  return [cx + q * Math.cos(a), cy + q * Math.sin(a), z];
+});
+const xf = (sheets, f) => sheets.map(s => {
+  const pos = new Float32Array(s.pos.length);
+  for (let k = 0; k < pos.length; k += 3) { const q = f(s.pos[k], s.pos[k + 1], s.pos[k + 2]); pos[k] = q[0]; pos[k + 1] = q[1]; pos[k + 2] = q[2]; }
+  return {...s, pos};
+});
+// Drawn with local x, y as the figure's y, z and local z across it (along x): side views, and anything turning
+// round a sideways axis.
+const sideways = sheets => xf(sheets, (x, y, z) => [z, x, y]);
+// Drawn with local z running forward-back: things on the face.
+const facing = (sheets, zc = 0) => xf(sheets, (x, y, z) => [x, z, y + zc]);
+// A top rounded off over its last R mm.
+const roundTop = (top, R) => z => z > top - R ? R - Math.sqrt(Math.max(0, R * R - (z - top + R) ** 2)) : 0;
+const steps = (z0, z1, top, R, n = 6) => { const zs = [z0]; if (top - R > z0) zs.push(top - R);
+  for (let k = 1; k <= n; ++k) zs.push(top - R + R * Math.sin(Math.PI / 2 * k / n)); return zs.filter((z, k) => k === 0 || z > zs[k - 1] + 1e-6 && z <= z1); };
+
+// The figure's measures at the standard size, mm. The feet sit on two studs side by side (8 mm apart).
+const F = {
+  legHx: 3.8, legHy: 3.9, crotch: 11.2, hip: 14, hipR: 3.9, legIn: 1.9, legOut: 7.8, sole: 2.0,
+  hubHx: 1.7, hubR: 2.6, pegR: 1.2, blockLo: 18.1, blockHi: 20.3, waistR: 1.6, socket: 1.7,
+  bodyLo: 20.5, bodyHi: 33, bodyHx: 7.6, bodyHy: 3.9, shoulder: 30.5, neckR: 1.6, neckTop: 35.0,
+  headLo: 33.2, headHi: 43.0, headHx: 4.7, headHy: 4.5, studR: 2.45, studH: 1.7,
+  armIn: 7.8, armOut: 11.4, handY: -8.0, handZ: 24.0, barR: 1.62};
+
+// Each piece standing where it goes, as {name, group, sheets, face?}; c is the joint gap at this size.
+function pieces(c) {
+  const out = [], hole = p.scale === 1 ? p.foot / 2 : 2.5;
+  // A leg (the figure's left; the right is the same piece turned round): a hole under the foot for a stud, a
+  // rounded hip that turns round the peg on its inside.
+  const legX = 4, upperC = (F.legIn + F.legOut) / 2, upperH = (F.legOut - F.legIn) / 2;
+  const leg = [
+    holed(legX, 0, F.legHx, F.legHy, hole, 0, F.sole),
+    block(legX, 0, F.legHx, F.legHy, F.sole - 0.05, F.crotch),
+    block(upperC, 0, upperH, F.legHy, F.crotch - 0.1, F.hip),
+    ...sideways([turned(0, F.hip, [[F.legIn, F.hipR], [F.legOut, F.hipR]])]),
+    ...sideways([turned(0, F.hip, [[F.legIn + 0.1, F.pegR], [0.45, F.pegR], [0.15, F.pegR - 0.3]])])];
+  out.push({name: 'Leg', group: 'fLegs', sheets: leg, lie: F.legOut},
+    {name: 'Leg', group: 'fLegs', sheets: xf(leg, (x, y, z) => [-x, -y, z]), lie: F.legOut, turned: true});
+  // The hips: a block with a socket for the waist pin, and a hub between the legs with the hole for their pegs.
+  out.push({name: 'Hips', group: 'fLegs', flip: F.blockHi, sheets: [
+    block(0, 0, F.legOut, F.legHy, F.blockLo, F.blockHi - F.socket + 0.05),
+    holed(0, 0, F.legOut, F.legHy, F.waistR + c, F.blockHi - F.socket, F.blockHi),
+    ...sideways([holed(0, F.hip, F.hubR, F.hubR, F.pegR + c, -F.hubHx, F.hubHx, 2)]),
+    block(0, 0, F.hubHx, F.hubR, F.hip + 1.8, F.blockLo + 0.1)]});
+  // The waist pin, chamfered at both ends; the body turns on it.
+  const pinLo = F.blockHi - F.socket + 0.15, pinHi = F.bodyLo + F.socket - 0.15, r = F.waistR;
+  out.push({name: 'Waist pin', group: 'fBody', sheets: [turned(0, 0, [[pinLo, r - 0.25], [pinLo + 0.3, r], [pinHi - 0.3, r], [pinHi, r - 0.25]])]});
+  // The body: a socket under it, rounded shoulders, a neck peg on top and a peg out of each shoulder.
+  const shoulders = roundTop(F.bodyHi, 1.5);
+  out.push({name: 'Body', group: 'fBody', sheets: [
+    holed(0, 0, F.bodyHx, F.bodyHy, F.waistR + c, F.bodyLo, F.bodyLo + F.socket),
+    loft(0, 0, steps(F.bodyLo + F.socket - 0.05, F.bodyHi, F.bodyHi, 1.5), z => [F.bodyHx - shoulders(z), F.bodyHy - shoulders(z)]),
+    turned(0, 0, [[F.bodyHi - 0.2, F.neckR], [F.neckTop - 0.3, F.neckR], [F.neckTop, F.neckR - 0.3]]),
+    ...[1, -1].map(side => sideways([turned(0, F.shoulder, [[side * (F.bodyHx - 0.3), F.pegR], [side * (F.armIn + 1.6), F.pegR], [side * (F.armIn + 1.9), F.pegR - 0.3]])])[0])]});
+  // The head: a socket for the neck, a rounded top, a stud on it, and the face.
+  const crown = roundTop(F.headHi, 1.6);
+  const head = [
+    holed(0, 0, F.headHx, F.headHy, F.neckR + c, F.headLo, F.neckTop + 0.4, 8),
+    loft(0, 0, steps(F.neckTop + 0.35, F.headHi, F.headHi, 1.6), z => [F.headHx - crown(z), F.headHy - crown(z)], 8),
+    turned(0, 0, [[F.headHi - 0.3, F.studR], [F.headHi + F.studH, F.studR]])];
+  out.push({name: 'Head', group: 'fHead', sheets: head, face: faceSheets()});
+  // An arm (the figure's left; the right one is its mirror image): a socket for the shoulder peg, the elbow bent
+  // forward, and a hand that holds a 3.2 mm bar.
+  const arm = sideways([
+    holed(0, F.shoulder, 2.6, 2.6, F.pegR + c, F.armIn, F.armIn + 2.0, 2),
+    block(0, F.shoulder, 2.6, 2.6, F.armIn + 1.95, F.armOut, 2),
+    block(0, 26.4, 2.1, 2.6, F.armIn, F.armOut),
+    block(-3.0, F.handZ, 3.0, 1.8, F.armIn, F.armOut),
+    holed(F.handY, F.handZ, 2.6, 2.6, F.barR, F.armIn, F.armOut, 2)]);
+  out.push({name: 'Arm', group: 'fBody', sheets: arm, lie: F.armOut},
+    {name: 'Arm', group: 'fBody', sheets: xf(arm, (x, y, z) => [-x, y, z]), lie: F.armOut, mirrored: true});
+  if ($('stand').checked) {
+    // The stand: a rounded slab under the feet with a stud for each, and the name raised along its front.
+    const T = 3, words = $('words').value.trim(), sheets = [block(0, -1, 13, 9, -T, 0, 4),
+      ...[-4, 4].map(x => turned(x, 0, [[-0.3, F.studR], [F.studH - 0.3, F.studR], [F.studH, F.studR - 0.3]]))];
+    const extra = words ? [words3d(words, 0, -7, 2.6, 22, 0)] : [];
+    out.push({name: 'Stand', group: 'fStand', sheets, extra});
+  }
+  return out;
+}
+function faceSheets() {
+  const eye = x => turned(x, 39.8, [[-5.0, 0.75], [-4.0, 0.75]]);
+  switch (p.face) {
+    case 'smile': return [...facing([eye(-1.7), eye(1.7)]),
+      ...facing([Lamp.arcBlock(2.0, 2.6, 1.15 * Math.PI, 1.85 * Math.PI, -5.0, -4.0, 32)], 39.0)];
+    case 'grin': return [...facing([eye(-1.7), eye(1.7)]),
+      ...facing([Lamp.sheet(32, 2, false, (i, j, front) => {
+        // A wide open mouth: a half disc under a straight top edge.
+        const a = Math.PI * (1 + i / 31), r = j ? 2.7 : 0.01;
+        return [r * Math.cos(a), r * Math.sin(a) * 0.8, front ? -5.0 : -4.0];
+      })], 38.2)];
+    case 'shades': return facing([Lamp.box(-3.6, 3.6, 39.0, 40.7, -5.0, -3.0), Lamp.box(-0.5, 0.5, 40.6, 41.1, -4.9, -3.0)]);
+    default: return [];
+  }
+}
+
+// Words raised 0.6 mm from z, centred on (cx, cy), with capitals about h tall and no wider than w.
+function words3d(text, cx, cy, h, w, z) {
+  const px = 12, g = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+  let size = h * px / 0.72;
+  const font = s => `900 ${s}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  g.font = font(size);
+  const tw = g.measureText(text).width / px;
+  if (tw > w) size *= w / tw;
+  const cw = Math.ceil(Math.min(tw, w) * px) + 8, ch = Math.ceil(size * 1.3) + 8;
+  g.canvas.width = cw; g.canvas.height = ch;
+  g.font = font(size); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cw / 2, ch / 2);
+  const data = g.getImageData(0, 0, cw, ch).data, x0 = cx - cw / px / 2, y1 = cy + ch / px / 2;
+  const at = (x, y) => { const i = Math.round((x - x0) * px), j = Math.round((y1 - y) * px); return i >= 0 && j >= 0 && i < cw && j < ch && data[4 * (j * cw + i) + 3] > 127; };
+  const hf = (xa, xb, ya, yb, nu, nv, lo, hi) => Lamp.sheet(nu, nv, false, (i, j, front) => {
+    const x = xa + (xb - xa) * i / (nu - 1), y = ya + (yb - ya) * j / (nv - 1); return [x, y, front ? hi(x, y) : lo(x, y)]; });
+  return hf(x0, x0 + cw / px, y1 - ch / px, y1, cw + 1, ch + 1, () => z - 0.2, (x, y) => at(x, y) ? z + 0.6 : z - 0.2);
+}
+
+// How each piece lies to print, with no supports: legs and arms on their outer side, the hips upside down, the rest
+// standing. Then resting on the bed.
+function toPrint(pc, sheets) {
+  let out = sheets;
+  if (pc.lie) out = xf(out, pc.mirrored ? (x, y, z) => [z, y, pc.lie + x] : pc.turned ? (x, y, z) => [z, -y, pc.lie + x] : (x, y, z) => [z, y, pc.lie - x]);
+  if (pc.flip) out = xf(out, (x, y, z) => [x, -y, pc.flip - z]);
+  return out;
+}
+
+const fils = () => ({fHead: p.fHead, fBody: p.fBody, fLegs: p.fLegs, fFace: p.fFace, fStand: p.fStand});
+function build() {
+  const s = p.scale, c = p.gap / s, problems = [];
+  const scale = sheets => xf(sheets, (x, y, z) => [x * s, y * s, z * s]);
+  const list = pieces(c), built = [], objects = [];
+  for (const pc of list) {
+    const parts = [{name: pc.name, sheets: pc.sheets, extruder: p[pc.group]}];
+    if (pc.face && pc.face.length) parts.push({name: 'Face', sheets: pc.face, extruder: p.fFace});
+    if (pc.extra && pc.extra.length) parts.push({name: 'Name', sheets: pc.extra, extruder: p.fFace});
+    const standing = parts.map(q => ({...q, sheets: scale(q.sheets)}));
+    // Lying for print, resting on the bed at the origin.
+    let printed = parts.map(q => ({...q, sheets: scale(toPrint(pc, q.sheets))}));
+    const [lo] = Lamp.bounds(printed.flatMap(q => q.sheets));
+    printed = printed.map(q => ({...q, sheets: Lamp.moved(q.sheets, -lo[0], -lo[1], -lo[2])}));
+    const [, hi] = Lamp.bounds(printed.flatMap(q => q.sheets));
+    built.push({pc, standing, printed, size: hi});
+    if (hi[0] > printer.bed[0] || hi[1] > printer.bed[1]) problems.push(`The ${pc.name.toLowerCase()} is ${f1(hi[0])} × ${f1(hi[1])} mm, bigger than the bed.`);
+  }
+  for (let k = 0; k < p.copies; ++k)
+    for (const b of built) objects.push({name: p.copies > 1 ? `Figure ${k + 1} ${b.pc.name.toLowerCase()}` : `Figure ${b.pc.name.toLowerCase()}`, parts: b.printed});
+  const tallest = (F.headHi + F.studH) * s;
+  return {objects, built, problems,
+    note: `${f1(tallest / 10)} cm tall, in ${list.length} pieces. They print as shown under As it prints, with no supports. ` +
+      (s === 1 ? 'Each foot clicks onto a stud, and the hands hold 3.2 mm bars. The pieces are small: 0.12 mm layers make pegs that turn smoothly.' : 'The joints keep the same gap at every size, so they hold a pose.')};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Controls.
+const sliders = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(min, Math.min(max, v))); update(); } };
+  parent.appendChild(row);
+  sliders[key] = set; set(p[key]);
+  return row;
+}
+for (const [v, name, sub] of SIZES) {
+  const b = document.createElement('button');
+  b.dataset.scale = v; b.innerHTML = `${name}<small>${sub}</small>`;
+  b.onclick = () => { p.scale = v; update(); };
+  $('sizes').appendChild(b);
+}
+const FILS = [['fHead', 'Head'], ['fBody', 'Body and arms'], ['fLegs', 'Hips and legs'], ['fFace', 'Face and name'], ['fStand', 'Stand']];
+$('fils').innerHTML = FILS.map(([k, label]) => `<div class="fil" id="row-${k}"><span>${label}</span>` +
+  [1, 2, 3, 4].map(n => `<button data-fil="${k}" data-n="${n}">${n}</button>`).join('') + '</div>').join('');
+for (const b of document.querySelectorAll('[data-fil]')) b.onclick = () => { p[b.dataset.fil] = +b.dataset.n; update(); };
+slider($('countSliders'), 'copies', 'Figures', 1, 6, 1);
+const footRow = slider($('fitSliders'), 'foot', 'Foot hole', 4.6, 5.4, 0.05);
+slider($('fitSliders'), 'gap', 'Joint gap', 0, 0.3, 0.02);
+for (const b of document.querySelectorAll('[data-face]')) b.onclick = () => { p.face = b.dataset.face; update(); };
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { p.view = b.dataset.view; update(); };
+$('stand').onchange = update;
+$('words').oninput = update;
+
+const viewer = new SharpViewer($('canvas'));
+viewer.pitch = 0.25; viewer.yaw = -Math.PI / 2 - 0.5;
+let timer = 0;
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
+const f1 = v => (Math.round(v * 10) / 10).toString();
+function update() {
+  on('scale', p.scale); on('face', p.face); on('view', p.view);
+  for (const b of document.querySelectorAll('[data-fil]')) b.classList.toggle('on', p[b.dataset.fil] === +b.dataset.n);
+  $('nameBox').classList.toggle('hidden', !$('stand').checked);
+  $('row-fStand').classList.toggle('hidden', !$('stand').checked);
+  footRow.classList.toggle('hidden', p.scale !== 1);
+  clearTimeout(timer);
+  timer = setTimeout(render, 60);
+}
+// Filament colours in the preview.
+const COLOURS = [null, [0.96, 0.78, 0.18], [0.2, 0.45, 0.85], [0.84, 0.2, 0.17], [0.16, 0.16, 0.18]];
+function render() {
+  let r;
+  try { r = build(); }
+  catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
+  const shown = [];
+  if (p.view === 'built') {
+    for (const b of r.built) for (const q of b.standing) shown.push({sheets: q.sheets, colour: COLOURS[q.extruder]});
+  } else {
+    const gap = 4 * p.scale;
+    let x = 0;
+    for (const b of r.built) {
+      for (const q of b.printed) shown.push({sheets: Lamp.moved(q.sheets, x, 0, 0), colour: COLOURS[q.extruder]});
+      x += b.size[0] + gap;
+    }
+  }
+  viewer.show(shown, false, false);
+  $('problem').innerHTML = r.problems.join('<br>');
+  $('problem').classList.toggle('hidden', !r.problems.length);
+  $('facts').textContent = r.note;
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => {
+  const r = build(), [first, ...more] = r.objects;
+  post(Lamp.addMessage(first.name, first.parts, more));
+};
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
