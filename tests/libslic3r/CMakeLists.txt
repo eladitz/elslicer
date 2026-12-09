@@ -49,6 +49,7 @@ add_executable(${_TEST_NAME}_tests
     test_filament_mixer.cpp
     test_head_reference.cpp
     test_colour_bands.cpp
+    test_pattern_paint.cpp
     test_fold_box.cpp
     test_papercraft.cpp
     test_nesting_doll.cpp

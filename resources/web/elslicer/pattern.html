@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Paint a Pattern</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding-bottom: 20px; }
+  .layout { display: grid; grid-template-columns: 1fr 300px; gap: 18px; align-items: start; }
+  #gallery { max-height: 470px; overflow-y: auto; padding-right: 6px; }
+  #gallery h2 { margin: 12px 0 6px; color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  #gallery h2:first-child { margin-top: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+  .tile { background: none; border: 2px solid transparent; border-radius: 8px; padding: 4px; text-align: center; font-size: 12px; color: var(--muted); }
+  .tile:hover:not(:disabled) { background: #2a2b30; }
+  .tile.on { border-color: var(--accent); color: var(--text); }
+  .tile canvas { width: 100%; aspect-ratio: 1; border-radius: 5px; display: block; margin-bottom: 4px; image-rendering: pixelated; }
+  #big { width: 100%; aspect-ratio: 1; border-radius: 8px; display: block; image-rendering: pixelated; margin-bottom: 12px; }
+  .slot { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .slot span { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #555; flex: none; }
+  .slot select { flex: 1; min-width: 0; }
+  label.title { display: block; color: var(--muted); margin: 12px 0 4px; }
+  input[type=range] { min-width: 0; width: 100%; }
+  #status { min-height: 21px; }
+</style>
+</head>
+<body>
+<h1>Paint a pattern</h1>
+<p class="sub" id="object"></p>
+<div class="layout">
+  <div class="panel" id="gallery"></div>
+  <div class="panel">
+    <canvas id="big" width="120" height="120"></canvas>
+    <label class="title">Colours</label>
+    <div id="slots"></div>
+    <label class="title" for="size">Size: <b id="sizeText"></b></label>
+    <input type="range" id="size" min="0" max="100" value="50">
+    <label class="title" for="detail">Detail</label>
+    <select id="detail" style="width:100%">
+      <option value="0.3">Fine (0.3 mm)</option>
+      <option value="0.5" selected>Normal (0.5 mm)</option>
+      <option value="0.8">Coarse (0.8 mm, quicker)</option>
+    </select>
+    <div class="row" style="margin-top:12px"><button id="shuffle">New variation</button></div>
+  </div>
+</div>
+<p class="muted" id="status"></p>
+<p class="muted">The pattern is shown on the object as you choose. It replaces any colours painted on this object. Each colour prints with the filament picked for it, so the print changes filament where the colours meet.</p>
+<div class="footer">
+  <button id="cancel">Cancel</button>
+  <button id="apply" class="primary" disabled>Apply pattern</button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => window.wx.postMessage(JSON.stringify(message));
+let shared = '', patterns = [], filaments = [], chosen = -1, picks = [], seed = 1, size = 10, timer = 0;
+
+// The slider runs 2 mm to 60 mm, finer at the small end.
+const sizeFromSlider = v => Math.round(2 * Math.pow(30, v / 100) * 2) / 2;
+const sliderFromSize = s => Math.round(100 * Math.log(s / 2) / Math.log(30));
+
+function rgb(hex) {
+  const m = /^#?([0-9a-f]{6})/i.exec(hex || '');
+  const n = m ? parseInt(m[1], 16) : 0x808080;
+  return [n >> 16, (n >> 8) & 255, n & 255];
+}
+
+function draw(canvas, w, h, indices, colours) {
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d'), img = ctx.createImageData(w, h);
+  const table = colours.map(rgb);
+  for (let i = 0; i < w * h; ++i) {
+    const c = table[Number(indices[i])] || [128, 128, 128];
+    img.data.set([c[0], c[1], c[2], 255], i * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// Each colour of the pattern goes to the nearest filament, a different one where there are enough.
+function nearest(pattern) {
+  const used = new Set();
+  return pattern.colours.map(hex => {
+    const [r, g, b] = rgb(hex);
+    let best = null, bestScore = Infinity;
+    for (const f of filaments) {
+      const [fr, fg, fb] = rgb(f.colour);
+      const score = (r - fr) ** 2 + (g - fg) ** 2 + (b - fb) ** 2 + (used.has(f.index) ? 1e6 : 0);
+      if (score < bestScore) { bestScore = score; best = f; }
+    }
+    used.add(best.index);
+    return best.index;
+  });
+}
+
+const colourOf = index => (filaments.find(f => f.index === index) || {}).colour || '#808080';
+
+function slots() {
+  const box = $('slots');
+  box.innerHTML = '';
+  picks.forEach((pick, i) => {
+    const row = document.createElement('div');
+    row.className = 'slot';
+    const dot = document.createElement('span');
+    dot.style.background = colourOf(pick);
+    const select = document.createElement('select');
+    for (const f of filaments) {
+      const option = document.createElement('option');
+      option.value = f.index;
+      option.textContent = `${f.index}: ${f.name || f.type}`;
+      select.append(option);
+    }
+    select.value = pick;
+    select.onchange = () => { picks[i] = Number(select.value); dot.style.background = colourOf(picks[i]); redrawBig(); ask(); };
+    row.append(dot, select);
+    box.append(row);
+  });
+}
+
+let bigIndices = '';
+function redrawBig() { if (bigIndices) draw($('big'), 120, 120, bigIndices, picks.map(colourOf)); }
+
+function choose(i) {
+  chosen = i;
+  document.querySelectorAll('.tile').forEach((tile, n) => tile.classList.toggle('on', n === i));
+  picks = nearest(patterns[i]);
+  slots();
+  shared = new Set(picks).size < patterns[i].colours.length
+    ? ` This pattern has ${patterns[i].colours.length} colours and there are ${filaments.length} filaments, so some colours share one.` : '';
+  ask();
+}
+
+function status(text) { $('status').textContent = text; }
+
+function ask() {
+  if (chosen < 0) return;
+  $('sizeText').textContent = `${size} mm`;
+  post({cmd: 'swatch', pattern: chosen, size, seed});
+  $('apply').disabled = true;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    status('Painting the preview…');
+    post({cmd: 'preview', pattern: chosen, size, seed, filaments: picks});
+  }, 350);
+}
+
+window.fromApp = message => {
+  if (message.type === 'start') {
+    patterns = message.patterns;
+    filaments = message.filaments;
+    size = message.size;
+    $('size').value = sliderFromSize(size);
+    $('object').textContent = `Covers ${message.object} in a pattern of your filaments, all the way around.`;
+    let group = '', grid = null;
+    patterns.forEach((pattern, i) => {
+      if (pattern.group !== group) {
+        group = pattern.group;
+        const title = document.createElement('h2');
+        title.textContent = group;
+        grid = document.createElement('div');
+        grid.className = 'grid';
+        $('gallery').append(title, grid);
+      }
+      const tile = document.createElement('button');
+      tile.className = 'tile';
+      const canvas = document.createElement('canvas');
+      draw(canvas, message.swatch_size, message.swatch_size, message.swatches[i], pattern.colours);
+      tile.append(canvas, pattern.name);
+      tile.onclick = () => choose(i);
+      grid.append(tile);
+    });
+    choose(0);
+  } else if (message.type === 'swatch') {
+    if (message.pattern !== chosen) return;
+    bigIndices = message.indices;
+    redrawBig();
+  } else if (message.type === 'painted') {
+    $('apply').disabled = false;
+    status(message.detail > 0.81
+      ? `The object is big, so the preview is coarse (${message.detail.toFixed(1)} mm). Apply paints it finer.${shared}`
+      : 'Shown on the object. Apply paints it at the detail chosen.' + shared);
+  }
+};
+$('size').oninput = () => { size = sizeFromSlider(Number($('size').value)); ask(); };
+$('shuffle').onclick = () => { seed = 1 + Math.floor(Math.random() * 1e6); ask(); };
+$('cancel').onclick = () => post({cmd: 'cancel'});
+$('apply').onclick = () => {
+  $('apply').disabled = true;
+  status('Painting…');
+  post({cmd: 'apply', pattern: chosen, size, seed, filaments: picks, detail: Number($('detail').value)});
+};
+post({cmd: 'ready'});
+</script>
+</body>
+</html>

@@ -41,6 +41,8 @@ void show_setting_guide(class Tab *tab, const std::string &page, const std::stri
 void show_palette_dialog();
 // Paints the selected object in bands running from one filament to another, in a direction the user aims.
 void show_gradient_dialog();
+// Paints the selected object with a multi-colour pattern, one filament for each colour.
+void show_pattern_dialog();
 // A colour gradient painted on an object since the app started.
 struct ObjectGradient
 {

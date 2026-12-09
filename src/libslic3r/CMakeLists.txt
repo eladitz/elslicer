@@ -206,6 +206,8 @@ set(lisbslic3r_sources
     HeadReference.hpp
     ColourBands.cpp
     ColourBands.hpp
+    PatternPaint.cpp
+    PatternPaint.hpp
     FoldBox.cpp
     FoldBox.hpp
     Papercraft.cpp

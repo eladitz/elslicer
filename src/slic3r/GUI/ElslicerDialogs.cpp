@@ -26,6 +26,7 @@
 #include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/FoldBox.hpp"
 #include "libslic3r/Papercraft.hpp"
+#include "libslic3r/PatternPaint.hpp"
 #include "libslic3r/GradientDirection.hpp"
 #include "libslic3r/HeadReference.hpp"
 #include "libslic3r/GCode/ResumeFromLayer.hpp"
@@ -38,6 +39,7 @@
 #include "libslic3r/PrintJournal.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/TriangleMesh.hpp"
+#include "libslic3r/TriangleSelector.hpp"
 #include "slic3r/Utils/Http.hpp"
 
 #include <set>
@@ -1913,6 +1915,98 @@ private:
     std::vector<PhysicalFilament> m_filaments;
 };
 
+// Paints the object with a pattern as it is chosen, so it shows on the object behind the dialog. Cancel puts back
+// the paint it had.
+class PatternDialog : public WebPageDialog
+{
+public:
+    explicit PatternDialog(int object_idx)
+        : WebPageDialog(_L("Paint a Pattern"), "pattern.html", wxSize(860, 720)), m_object_idx(object_idx), m_filaments(physical_filaments())
+    {
+        for (const ModelVolume *volume : object()->volumes)
+            m_before.push_back(volume->mmu_segmentation_facets.get_data());
+    }
+    bool applied() const { return m_applied; }
+    void restore()
+    {
+        ModelObject *obj = object();
+        for (size_t i = 0; i < obj->volumes.size() && i < m_before.size(); ++i) {
+            TriangleSelector::TriangleSplittingData data = m_before[i];
+            obj->volumes[i]->mmu_segmentation_facets.set_data(std::move(data));
+        }
+        after_painting(m_object_idx);
+    }
+
+protected:
+    void on_message(const std::string &cmd, const json &data) override
+    {
+        const std::vector<PatternPaint::Pattern> &list = PatternPaint::patterns();
+        if (cmd == "ready") {
+            const int swatch_size = 40;
+            json      patterns = json::array(), swatches = json::array();
+            for (int i = 0; i < int(list.size()); ++i) {
+                patterns.push_back({{"id", list[i].id}, {"name", list[i].name}, {"group", list[i].group}, {"colours", list[i].colours}});
+                swatches.push_back(indices(PatternPaint::swatch(i, 8., 3, swatch_size, swatch_size, 40.)));
+            }
+            const Vec3d size = object()->instance_bounding_box(0).size();
+            send({{"type", "start"}, {"patterns", patterns}, {"swatches", swatches}, {"swatch_size", swatch_size},
+                  {"filaments", filaments_json(m_filaments)}, {"object", object()->name},
+                  {"size", std::clamp(std::round(size.maxCoeff() / 6.), 3., 30.)}});
+        } else if (cmd == "swatch") {
+            const int pattern = data.value("pattern", -1);
+            const double size = data.value("size", 10.);
+            // The big swatch shows 60 mm, or more for a big pattern.
+            send({{"type", "swatch"}, {"pattern", pattern},
+                  {"indices", indices(PatternPaint::swatch(pattern, size, data.value("seed", 1u), 120, 120, std::max(60., size * 6.)))}});
+        } else if (cmd == "preview" || cmd == "apply") {
+            PatternPaint::Settings settings;
+            settings.pattern = data.value("pattern", -1);
+            settings.size    = std::clamp(data.value("size", 10.), 1., 200.);
+            settings.seed    = data.value("seed", 1u);
+            for (const json &f : data.value("filaments", json::array()))
+                if (f.is_number_unsigned() && f.get<unsigned>() >= 1 && f.get<unsigned>() <= m_filaments.size())
+                    settings.filaments.push_back(f.get<unsigned>());
+            if (settings.pattern < 0 || settings.pattern >= int(list.size()) || settings.filaments.size() != list[settings.pattern].colours.size())
+                return;
+            wxBusyCursor busy;
+            if (cmd == "preview") {
+                // Coarser while choosing, so it keeps up.
+                settings.detail = 0.8;
+                settings.budget = 600000;
+                const double detail = PatternPaint::paint(*object(), settings);
+                after_painting(m_object_idx);
+                send({{"type", "painted"}, {"detail", detail}});
+                return;
+            }
+            settings.detail = std::clamp(data.value("detail", 0.5), 0.2, 2.);
+            // Back to how it was, so undo goes back there.
+            restore();
+            Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Paint a pattern"));
+            gradients().erase(object()->id().id);
+            PatternPaint::paint(*object(), settings);
+            after_painting(m_object_idx);
+            m_applied = true;
+            EndModal(wxID_OK);
+        } else if (cmd == "cancel")
+            EndModal(wxID_CANCEL);
+    }
+
+private:
+    ModelObject *object() const { return wxGetApp().plater()->model().objects[m_object_idx]; }
+    static std::string indices(const std::vector<uint8_t> &values)
+    {
+        std::string text(values.size(), '0');
+        for (size_t i = 0; i < values.size(); ++i)
+            text[i] = char('0' + std::min<int>(values[i], 9));
+        return text;
+    }
+
+    int                                                  m_object_idx;
+    std::vector<PhysicalFilament>                        m_filaments;
+    std::vector<TriangleSelector::TriangleSplittingData> m_before;
+    bool                                                 m_applied{false};
+};
+
 } // namespace
 
 namespace {
@@ -2003,6 +2097,17 @@ void show_gradient_dialog()
         return;
     GradientDialog dialog(object_idx);
     dialog.ShowModal();
+}
+
+void show_pattern_dialog()
+{
+    const int object_idx = wxGetApp().plater()->get_selected_object_idx();
+    if (object_idx < 0 || physical_filaments().size() < 2)
+        return;
+    PatternDialog dialog(object_idx);
+    dialog.ShowModal();
+    if (!dialog.applied())
+        dialog.restore();
 }
 
 void show_open_chooser_dialog()

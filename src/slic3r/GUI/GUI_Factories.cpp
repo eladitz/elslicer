@@ -1813,6 +1813,10 @@ void MenuFactory::create_extra_object_menu()
     append_menu_item(&m_object_menu, wxID_ANY, _L("Colour gradient") + dots, _L("Paint the object in bands running from one filament to another"),
         [](wxCommandEvent&) { show_gradient_dialog(); }, "color_palette", nullptr,
         []() { return wxGetApp().preset_bundle->filament_presets.size() >= 2; }, m_parent);
+    // Elslicer: spots, camouflage, marble and other patterns painted all over, one filament per colour.
+    append_menu_item(&m_object_menu, wxID_ANY, _L("Paint a pattern") + dots, _L("Cover the object in a multi-colour pattern of your filaments"),
+        [](wxCommandEvent&) { show_pattern_dialog(); }, "color_palette", nullptr,
+        []() { return wxGetApp().preset_bundle->filament_presets.size() >= 2; }, m_parent);
     m_object_menu.AppendSeparator();
 
     append_menu_item_per_object_process(&m_object_menu);
