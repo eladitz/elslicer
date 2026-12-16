@@ -36,6 +36,7 @@ ICONS = {
  'lithophane': s('M6 6h22v28H6z') + s('M28 12l6-2v20l-6-2', G, 1.2) + s('M9 28l6-8 4 5 3-3 4 6', A) + circ(20, 13, 2.5, A),
  'menorah': s('M20 6v6M8 12v8a12 10 0 0 0 24 0v-8M14 12v8a6 5 0 0 0 12 0v-8') + s('M20 12v20M13 36h14M16 32h8') + ''.join(circ(x, 9.5, 1.3, A, True) for x in (8, 14, 26, 32)) + circ(20, 3.5, 1.3, A, True),
  'block-figures': s('M17 3h6v3h-6z') + s('M14 6h12v8H14z') + s('M12 15h16v10H12zM8 15h3v8H8zM29 15h3v8h-3z') + s('M12 26h7v10h-7zM21 26h7v10h-7z') + circ(17.5, 10, 0.8, A, True) + circ(22.5, 10, 0.8, A, True),
+ 'flutes': s('M5 29L29 5l6 6L11 35z') + s('M25 9l6 6') + ''.join(circ(x, 40 - x, 1.4, A, True) for x in (12, 16, 20, 24)) + s('M30 26v7M30 26l5-1.5v7', A),
  # Not makers: the row's scroll arrows and the main toolbar button that shows or hides the row.
  'arrow-left': s('M24 10L14 20l10 10', A, 2.4),
  'arrow-right': s('M16 10l10 10-10 10', A, 2.4),
