@@ -108,16 +108,18 @@ const FluteKit = (() => {
   // ---------------------------------------------------------------------------------------------------------------
   // One straight pipe and its head. o: {rb, wall, L (blade to foot), w, H (the window), head: 'end', 'side' or
   // 'across', key, holes [{x, r, a}], style {kind, n, twist}, cuts [z], nu, gap, amp: how much of the
-  // style's depth to use, bare: a plain foot this long, extra: a longer windway}.
+  // style's depth to use, bare: a plain foot this long, extra: a longer windway, short: a short head,
+  // slope: of the blade, am: the side mouth's angle, faces: it will be made that many sided by faceted(), join: another
+  // pipe goes on its end, flatPlug: for printing with the foot up, square: no slope for the chin, step: the longest step}.
   const WAY = 1.1, JOINT = 14; // the windway's height; how far a joint goes in
   function pipe(o) {
     const {rb, L, w, H} = o, R = rb + o.wall, S = STYLES[o.style.kind], aw = w / 2 / rb, B = L;
     const floor = rb - 0.35, roof = floor + WAY, zw = B + H, blade = 0.45;
     const holes = o.holes.map(h => ({a: h.a, z: B - h.x, r: h.r}));
     const side = o.head === 'side', across = o.head === 'across';
-    const run = (side ? 17 : 25) + (o.extra || 0), zp = zw + run, zc = zp + 13, top = across ? B + 2.2 * rb + 5 : side ? zc + 1.8 : zp;
-    const ramp = (o.wall - blade) / 0.27, fat = side ? Math.max(0, rb + 3.4 + 2.4 - R) : 0;
-    const am = PI / 2, mouthHalf = 6.5 / (R + fat), lip = 3;
+    const run = (side ? (o.short ? 11 : 17) : o.short ? 21 : 25) + (o.extra || 0), zp = zw + run, zc = zp + (o.short ? 10 : 13), slope = o.slope || 0.27, top = across ? B + 2.2 * rb + 5 : side ? zc + 1.8 : zp;
+    const ramp = (o.wall - blade) / slope, fat = side ? Math.max(0, rb + 3.4 + 2.4 - R) : 0;
+    const am = o.am || PI / 2, mouthHalf = 6.5 / (R + fat), lip = 3;
     const ways = across ? [] : [-aw, aw], all = side ? [...ways, am - mouthHalf, am + mouthHalf] : ways;
     // Where the outside is kept plain: round the holes for the fingers, and round the window and the mouth.
     const calm = (a, z) => {
@@ -134,10 +136,10 @@ const FluteKit = (() => {
       if (side) {
         r += fat * smooth((z - zw - 1) / (fat * 1.6 + 1));
         r += lip * smooth((mouthHalf * (R + fat) + 5.5 - Math.abs(near(a - am)) * (R + fat)) / 5.5) * smooth((z - zp + 5) / 6);
-        r -= o.key ? 0 : Math.max(0, z - top + 1.2);
+        r -= o.key || o.join ? 0 : Math.max(0, z - top + 1.2);
       } else if (across) r -= Math.max(0, z - top + 1.5);
       else r -= Math.min(R - roof - 1.15, (R - roof - 1.15) * smooth((z - zw - 4) / 12)) + Math.max(0, z - top + 0.9);
-      if (!across && Math.abs(near(a)) < aw && z > B - ramp) r = z < zw ? Math.min(r, rb + blade + Math.max(0, B - z) * 0.27) : r;
+      if (!across && Math.abs(near(a)) < aw && z > B - ramp) r = z < zw ? Math.min(r, rb + blade + Math.max(0, B - z) * slope) : r;
       return r;
     };
     const channel = a => { const t = near(a); return t > -aw && t < am + mouthHalf; };
@@ -150,9 +152,9 @@ const FluteKit = (() => {
     };
     const all_holes = across ? [...holes, {a: 0, z: B, r: o.mouth}] : holes;
     // A slope off the back of the mouth, to rest on the chin.
-    const lid = o.head === 'end' ? x => top - Math.max(0, roof - 2.5 - x) * 0.95 : null;
+    const lid = o.head === 'end' && !o.square ? x => top - Math.max(0, roof - 2.5 - x) * 0.95 : null;
     // The plug that closes the bore above the window, its front cut back for the windway.
-    const drop = Math.min(H, 0.7 * rb), key = o.key ? keySize(rb) : 0;
+    const drop = o.flatPlug ? 0 : Math.min(H, 0.7 * rb), key = o.key ? keySize(rb) : 0;
     const plug = core({z0: across ? B + 2.2 * rb : zw, z1: top, zt: [zp, zp + 0.7, zc, ...(key ? [top - 9] : [])], at: across ? [] : all, nu: 96, step: lid ? 1 : 4, lid,
       outer: (a, z) => {
         const t = Math.abs(near(a));
@@ -160,7 +162,7 @@ const FluteKit = (() => {
         if (side && z > zp && z < zc && channel(a)) return Math.max(rb - 1, floor - (z - zp));
         return t < aw && !(side && z > zp) ? floor : rb + 0.25;
       },
-      inner: key ? (a, z) => z > top - 9 ? square(key + o.gap, a) : 0 : null, under: a => !across && Math.abs(near(a)) < aw ? 0 : drop});
+      inner: key ? (a, z) => z > top - 9 ? square(key + o.gap, a) / (o.faces ? sides(o.faces, a) : 1) : 0 : null, under: a => !across && Math.abs(near(a)) < aw ? 0 : drop});
     const tj = (o.wall - 0.1) / 2, pieces = [], ends = [0, ...o.cuts, top];
     for (let k = 0; k + 1 < ends.length; ++k) {
       const lo = ends[k], hi = ends[k + 1], last = k + 2 === ends.length, zt = [B - ramp, B, zw, zp, zc, zp + 2];
@@ -168,7 +170,7 @@ const FluteKit = (() => {
       const outer = (a, z) => !last && z > hi ? rb + tj - Math.max(0, z - reach + 0.6) : z < lo + 0.5 && k === 0 ? skin(a, z) - 0.3 : skin(a, z);
       const inner = (a, z) => { const d = k ? z - lo : 99; return Math.max(bore(a, z), d < JOINT ? rb + tj + o.gap + Math.max(0, 0.5 - d) * 0.6 : rb + tj + o.gap - (d - JOINT)); };
       sheets.push(wall({z0: lo, z1: reach, zt: [...zt.filter(z => last), ...(last ? [] : [hi]), ...(k ? [lo + JOINT, lo + JOINT + tj + o.gap] : [])],
-        at: last ? all : [], nu: o.nu, step: S.step, holes: all_holes.filter(h => h.z > lo && h.z < hi), outer, inner, gap: last ? gap : null, lid}));
+        at: last ? all : [], nu: o.nu, step: Math.min(S.step, o.step || 99), holes: all_holes.filter(h => h.z > lo && h.z < hi), outer, inner, gap: last ? gap : null, lid}));
       if (last) {
         sheets.push(plug);
       }
@@ -186,16 +188,21 @@ const FluteKit = (() => {
   // A flute that collapses: twisted sections, each inside the next, printed together in one go. Pulled out with a
   // turn, the swollen top of each section wedges in the narrowed foot of the one round it.
   const SLIDE = {wall: 1.2, swell: 0.4, seat: 12};
-  const slideStep = gap => SLIDE.wall + SLIDE.swell + 2 * gap;
+  // The pocket one: straight sections in a case with faces, thinner so that more of them fit.
+  const POCKET = {wall: 1.0, swell: 0.3, seat: 9, faces: 6, shell: 5.8, slope: 0.36, neck: 13, rim: 2.2};
+  const slideStep = (gap, S = SLIDE) => S.wall + S.swell + 2 * gap;
+  // What was drawn round, with n flat faces, angle 0 in the middle of one.
+  const faceted = (sheets, n) => xf(sheets, (x, y, z) => { const k = sides(n, Math.atan2(y, x)); return [x * k, y * k, z]; });
   // o: {r (distance to the side of the innermost bore), n sections, joints [x of each foot, widest first], w, H, head,
-  // key, holes, n sides, twist (radians per mm), gap, nu}
+  // key, holes, n sides, twist (radians per mm), gap, nu, pocket: straight, in a case whose foot takes a cap,
+  // join and flatPlug: as for pipe}
   function slider(o) {
-    const {w, H, gap} = o, n = o.joints.length, W = SLIDE.wall, h = o.joints[0], step = slideStep(gap);
-    const inside = k => o.r + (n - 1 - k) * step, shape = (a, z) => sides(o.sides, a - o.twist * z);
-    const len = k => k ? o.joints[k] - o.joints[k - 1] + SLIDE.seat : h;
+    const {w, H, gap} = o, S = o.pocket ? POCKET : SLIDE, n = o.joints.length, W = S.wall, h = o.joints[0], step = slideStep(gap, S);
+    const inside = k => o.r + (n - 1 - k) * step, shape = (a, z) => o.pocket ? 1 : sides(o.sides, a - o.twist * z);
+    const len = k => k ? o.joints[k] - o.joints[k - 1] + S.seat : h;
     // Widens over the seat, so the two surfaces lie on each other when it is pulled out.
-    const bore = (k, z) => k === n - 1 ? inside(k) : inside(k) - Math.max(0, gap + SLIDE.swell * (1 - Math.min(z, SLIDE.seat) / SLIDE.seat)) * (z < SLIDE.seat ? 1 : Math.max(0, 1 - (z - SLIDE.seat) / 1.5));
-    const out = (k, z) => { const top = len(k), s = z - (top - SLIDE.seat); return inside(k) + W + (k && s > 0 ? gap + SLIDE.swell * s / SLIDE.seat : 0); };
+    const bore = (k, z) => k === n - 1 ? inside(k) : inside(k) - Math.max(0, gap + S.swell * (1 - Math.min(z, S.seat) / S.seat)) * (z < S.seat ? 1 : Math.max(0, 1 - (z - S.seat) / 1.5));
+    const out = (k, z) => { const top = len(k), s = z - (top - S.seat); return inside(k) + W + (k && s > 0 ? gap + S.swell * s / S.seat : 0); };
     const turnOf = k => o.twist * (o.joints[0] - o.joints[k]), sections = [];
     const at = (k, x) => ({z: o.joints[k] - x, a: -turnOf(k)});
     for (let k = 0; k < n; ++k) {
@@ -203,14 +210,25 @@ const FluteKit = (() => {
       for (const q of o.holes) {
         const c = at(k, q.x);
         // A hole on a section's edge is a notch in it. Where two sections lie over each other the outer hole is a little bigger, for when they don't line up exactly.
-        if (c.z > -q.r && c.z < top + (k ? q.r : 0)) holes.push({a: c.a + q.a, z: c.z, r: q.r + (k < n - 1 && c.z < SLIDE.seat ? 0.6 : 0)});
+        if (c.z > -q.r && c.z < top + (k ? q.r : 0)) holes.push({a: c.a + q.a, z: c.z, r: q.r + (k < n - 1 && c.z < S.seat ? 0.6 : 0)});
       }
       if (k) {
-        sections.push({k, top, shift: o.joints[k] - h, turn: turnOf(k), sheets: [wall({z0: 0, z1: top, zt: [0.6, SLIDE.seat, top - SLIDE.seat], nu: o.nu, step: 2, holes,
+        sections.push({k, top, shift: o.joints[k] - h, turn: turnOf(k), sheets: [wall({z0: 0, z1: top, zt: [0.6, S.seat, top - S.seat], nu: o.nu, step: 2, holes,
           outer: (a, z) => (out(k, z) - (z < 0.6 ? 0.2 : 0)) * shape(a, z), inner: (a, z) => bore(k, z) * shape(a, z)})]});
         continue;
       }
       sections.push({k, top, shift: 0, turn: 0, holes, bore: (a, z) => bore(0, z) * shape(a, z), skin: (a, z) => out(0, z) * shape(a, z), round: inside(0) / Math.cos(PI / o.sides) + 0.1});
+    }
+    if (o.pocket) {
+      const rr = inside(0), R = rr + S.shell, P = S, cap = R - P.rim;
+      const head = pipe({rb: rr, wall: P.shell, L: h, w, H, head: o.head, key: o.key, holes: [], style: {kind: 'plain'}, cuts: [], nu: o.nu, gap: o.joinGap, short: true, slope: P.slope, am: TAU / 3, faces: P.faces, join: o.join, flatPlug: o.flatPlug});
+      const f = sections[0], shell = wall({z0: 0, z1: head.top, zt: [0.8, S.seat, P.neck, P.neck + P.rim, h - head.ramp, h, h + H, head.zp, head.zp + 2, head.zc], at: head.at, nu: o.nu, step: 3, holes: f.holes, lid: head.lid,
+        outer: (a, z) => Math.min(head.skin(a, z), cap - o.joinGap + Math.max(0, z - P.neck) * (1 + o.joinGap / P.rim) - Math.max(0, 0.8 - z) * 0.6), inner: (a, z) => z < h - 2 ? f.bore(a, z) : head.bore(a, z), gap: head.gap});
+      f.sheets = [shell, head.plug];
+      for (const q of sections) q.sheets = faceted(q.sheets, P.faces);
+      // The cap, its closed end on the bed; its rim meets the slope on the case.
+      const T = 2.4, prof = [[0, R - 1.6, 0], [1.6, R, 0], [T, R, 0], [T, R, cap], [T + P.neck, R, cap], [T + P.neck + P.rim - 0.3, R, R - 0.3]];
+      return {sections, head, h, top: head.top, zw: head.zw, round: rr, R, floor: T, cap: faceted([turned(prof, 144)], P.faces)};
     }
     // The widest section turns round towards its top and carries the head.
     const f = sections[0], rr = f.round, mix = z => smooth((z - (h - 24)) / 14);
@@ -253,6 +271,20 @@ const FluteKit = (() => {
       return out;
     };
     return {part, head, skin, inner, point, top: head.top, R};
+  }
+  // A standing pipe top tall laid flat along a path that runs down, back up and so on, s apart, from the mouth: the
+  // first leg is first long, the others leg. Its front faces up. side: 1 or -1, which way it goes.
+  function snake(sheets, top, first, leg, s, side) {
+    const turn = PI * s / 2, at = (u, y) => {
+      let k = 0, v = u, len = first;
+      while (v > len + turn) { v -= len + turn; ++k; len = leg; }
+      const down = k % 2 === 0, x0 = k * s, from = down ? (k ? -first + leg : 0) : -first;
+      if (v <= len) return [x0 + (down ? y : -y), from + (down ? -v : v)];
+      // Round the bend; a wall on its inside stops at the middle.
+      const f = (v - len) / (s / 2), r = Math.max(0.05, s / 2 + (down ? -y : y)), end = from + (down ? -len : len);
+      return [x0 + s / 2 - r * Math.cos(f), end + (down ? -1 : 1) * r * Math.sin(f)];
+    };
+    return xf(sheets, (x, y, z) => { const q = at(Math.max(0, top - z), y); return [side * q[0], q[1], x]; });
   }
   // A curve: what is above z = flat leans over towards y, round a circle of radius rho.
   const bend = (sheets, rho, flat) => xf(sheets, (x, y, z) => { if (z <= flat) return [x, y, z]; const f = (z - flat) / rho; return [x, rho - (rho - y) * Math.cos(f), flat + (rho - y) * Math.sin(f)]; });
@@ -307,6 +339,6 @@ const FluteKit = (() => {
       return [x + q[1] * Math.cos(a), y + q[1] * Math.sin(a), q[0]]; })]};
   }
 
-  return {closed, bend, along, dragon, panTube, wall, core, turned, xf, turn, square, sides, sidesArea, near, smooth, STYLES, pipe, band, keyPin, keySize, slider, SLIDE, slideStep, JOINT, WAY, axis, TAU, PI};
+  return {closed, bend, snake, along, dragon, panTube, wall, core, turned, xf, turn, square, sides, sidesArea, near, smooth, STYLES, pipe, band, keyPin, keySize, slider, SLIDE, POCKET, slideStep, faceted, JOINT, WAY, axis, TAU, PI};
 })();
 if (typeof module !== 'undefined') module.exports = FluteKit;

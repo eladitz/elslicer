@@ -44,13 +44,16 @@
   <h3>Flute</h3>
   <div class="grid" id="types"></div>
   <label class="check" id="foldRow"><input type="checkbox" id="fold"> Collapses into itself, printed in one go</label>
+  <div class="seg" id="foldKinds"><button data-folding="pocket">Pocket case with caps</button><button data-folding="twisted">Twisted</button></div>
+  <div id="oneRow"><div class="seg"><button data-one="free">One piece</button><button data-one="soluble">One piece, soluble layer</button><button data-one="halves">Two halves</button></div>
+  <p class="tip" id="oneTip"></p></div>
 
   <h3>Notes</h3>
   <div class="field"><select id="key"></select></div>
   <div class="grid" id="scales"></div>
   <label class="check" id="thumbRow"><input type="checkbox" id="thumb"> Thumb hole at the back for the high note</label>
   <div class="seg"><button data-a4="440">A = 440 Hz</button><button data-a4="432">A = 432 Hz</button></div>
-  <div id="droneRow"><p class="tip">The second pipe</p><div class="seg"><button data-drone="root">Drone, low note</button><button data-drone="fifth" id="fifth">Drone, a fifth up</button><button data-drone="same">Same holes</button></div></div>
+  <div id="droneRow"><p class="tip">The second pipe</p><div class="seg"><button data-drone="none" id="alone">None</button><button data-drone="root">Drone, low note</button><button data-drone="fifth" id="fifth">Drone, a fifth up</button><button data-drone="same">Same holes</button></div></div>
 
   <h3>Fingering</h3>
   <div id="chart"></div>
@@ -64,7 +67,7 @@
   <label class="check" id="ringsRow"><input type="checkbox" id="rings" checked> Rings in the second filament</label>
   <label class="check" id="dragonRow"><input type="checkbox" id="dragon"> A dragon's head that slides onto the end</label>
   <label class="check" id="standRow"><input type="checkbox" id="stand" checked> A stand to show it on</label>
-  <div class="field" id="nameBox"><input type="text" id="words" maxlength="18" placeholder="A name on the band (optional)"></div>
+  <div class="field" id="nameBox"><input type="text" id="words" maxlength="18" placeholder="A name on it (optional)"></div>
 
   <h3>Filaments</h3>
   <div id="fils"></div>
@@ -82,7 +85,7 @@
   <ol class="tip" id="howto"></ol>
 
   <h3>Preview</h3>
-  <div class="seg"><button data-view="built">Ready to play</button><button data-view="print">As it prints</button></div>
+  <div class="seg"><button data-view="built">Ready to play</button><button data-view="folded" id="foldedView">Folded</button><button data-view="print">As it prints</button></div>
 
   <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
   <div class="footer">
@@ -107,17 +110,18 @@ const K = FluteKit, M = FluteMath, PI = Math.PI, NU = 144;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), f1 = v => (Math.round(v * 10) / 10).toString();
 
 const TYPES = [['whistle', 'Normal', 'blown at the end'], ['cross', 'Sideways', 'blown across a hole'], ['side', 'One-sided', 'blown at the side'],
-  ['two', 'Two-sided', 'blown in the middle'], ['pair', 'Side by side', 'two pipes, one breath'], ['pan', 'Pan flute', 'a pipe for each note'],
+  ['two', 'Two-sided', 'blown in the middle'], ['pair', 'Side by side', 'two pipes, one breath'], ['snake', 'Snake', 'folded flat, one or two'], ['pan', 'Pan flute', 'a pipe for each note'],
   ['horn', 'Horn', 'curved, closed at the tip'], ['ocarina', 'Ocarina', 'hand sized, with a stand']];
 const SCALES = {major: ['Major', [2, 4, 5, 7, 9, 11]], minor: ['Minor', [2, 3, 5, 7, 8, 10]], penta: ['Pentatonic minor', [3, 5, 7, 10]], hijaz: ['Hijaz', [1, 4, 5, 7, 8, 10]]};
 const LOOKS = [['plain', 'Smooth'], ['twist', 'Twisted'], ['waves', 'Spiral ribs'], ['bamboo', 'Bamboo'], ['scales', 'Dragon scales'], ['carved', 'Carved vines']];
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'], noteName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
 // The lowest and highest keys that make a flute of each kind a hand can hold, and the one it starts with.
-const RANGE = {whistle: [60, 79, 74], cross: [60, 74, 62], side: [60, 79, 69], two: [60, 79, 69], pair: [60, 79, 69], pan: [60, 79, 67], horn: [57, 72, 64], ocarina: [64, 79, 72]};
+const RANGE = {whistle: [60, 79, 74], cross: [60, 74, 62], side: [60, 79, 69], two: [60, 79, 69], pair: [60, 79, 69], snake: [62, 79, 72], pan: [60, 79, 67], horn: [57, 72, 64], ocarina: [64, 79, 72]};
 
-const p = {type: 'whistle', key: 74, scale: 'major', a4: 440, drone: 'root', style: 'twist', sides: 6, twist: 90, sections: 4, pipes: 10, rows: 1, curve: 40,
-  wide: 100, holes: 100, piece: 250, gap: 0.15, slide: 0.35, view: 'built', fBody: 1, fTrim: 2, fix: {open: 1, cross: 1, closed: 1, pan: 1}};
+const p = {type: 'whistle', key: 74, scale: 'major', a4: 440, drone: 'root', style: 'twist', sides: 6, twist: 90, folding: 'pocket', one: 'free', legs: 3, sections: 7, pipes: 10, rows: 1, curve: 40,
+  wide: 100, holes: 100, piece: 250, gap: 0.15, slide: 0.35, view: 'built', fBody: 1, fTrim: 2, fSup: 4, fix: {open: 1, cross: 1, closed: 1, pan: 1}};
 const family = () => ({cross: 'cross', horn: 'closed', ocarina: 'closed', pan: 'pan'})[p.type] || 'open';
+const pocket = () => p.folding === 'pocket';
 const folds = () => $('fold').checked && ['whistle', 'side', 'two'].includes(p.type);
 const hz = m => p.a4 * 2 ** ((m - 69) / 12);
 // The notes it plays, as keys: the lowest and then one more hole open each time.
@@ -247,22 +251,41 @@ function straight() {
       objects.push({name: "Dragon's head", parts: mapped(parts, (x, y, z) => [x, -y, D.top - z])}); // standing on its jaws
     }
   }
-  return {built: lay(built), objects, problems, holes: g.holes, notes, g,
+  return {built: lay(built), objects, problems, holes: g.holes, notes, g, width: () => g.rb + g.wall,
     facts: `${f1(total)} mm long, ${f1(2 * g.rb)} mm bore. From the blade to the foot: ${f1(g.L)} mm` + (g.holes.length ? `; holes ${[...g.holes].sort((a, b) => a.x - b.x).map(h => f1(h.x)).join(', ')} mm from the ${t === 'cross' ? 'mouth' : 'blade'}. ` : '. ') + `${objects.length} ${objects.length === 1 ? 'piece' : 'pieces'}.`};
 }
 
+// One or two pipes folded back and forth, flat on the bed.
+function snaking() {
+  const notes = tones(), problems = [], g = design(notes, 'end'), faces = 8, R = g.rb + g.wall, s = 2 * g.rb + g.wall + 0.3, parts = [], bend = PI * s / 2;
+  const pipes = [g, ...(p.drone === 'none' ? [] : [p.drone === 'same' ? g : design([notes[0] + (p.drone === 'fifth' ? 7 : 0)], 'end')])], spots = [];
+  pipes.forEach((q, i) => {
+    const m = K.pipe({...q, cuts: [], style: {kind: 'plain'}, nu: 128, gap: p.gap, square: true, faces, step: 1.5}), n = p.legs;
+    // The first leg is longer by its head, which stands clear of the bends.
+    const head = m.top - q.L + m.ramp + 4, leg = (m.top - head - (n - 1) * bend) / n, first = leg + head;
+    if (leg < 12) problems.push('There are too many legs for so short a flute.');
+    const side = i ? -1 : 1, lay = sheets => Lamp.moved(K.snake(sheets, m.top, first, Math.max(leg, 1), s, side), side * (pipes.length > 1 ? s / 2 : 0), 0, 0);
+    parts.push(body(i ? 'Second pipe' : 'Flute', lay(K.faceted(m.pieces[0].sheets, faces))));
+    for (const h of q.holes) if (!h.a) { const b = Lamp.bounds(lay([Lamp.box(R, R + 1, -0.1, 0.1, q.L - h.x - 0.1, q.L - h.x + 0.1)])); spots.push([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, h.r]); }
+  });
+  for (let i = 0; i < spots.length; ++i) for (let k = 0; k < i; ++k) if (Math.hypot(spots[i][0] - spots[k][0], spots[i][1] - spots[k][1]) < spots[i][2] + spots[k][2] + 2) problems.push('Two finger holes run into each other. Change the number of legs.');
+  const [lo, hi] = Lamp.bounds(parts.flatMap(q => q.sheets)), flat = parts.map(q => ({...q, sheets: Lamp.moved(q.sheets, 0, 0, -lo[2])}));
+  return {built: flat, objects: [{name: pipes.length > 1 ? 'Double snake flute' : 'Snake flute', parts: flat}], problems: [...new Set(problems)], holes: g.holes, notes, g, width: () => R,
+    facts: `${f1(hi[0] - lo[0])} × ${f1(hi[1] - lo[1])} × ${f1(hi[2] - lo[2])} mm, with ${f1(g.L)} mm of pipe folded into ${p.legs} legs${pipes.length > 1 ? ' on each side' : ''}. One piece.`};
+}
+
 // A flute that collapses, one end of it.
-function slide(notes, head, key) {
-  const n = p.sections, f = hz(notes[0]), step = K.slideStep(p.slide), r0 = clamp(4.8 * (587 / f) ** 0.75, 3.8, 8) * p.wide / 100;
-  const inside = k => r0 + (n - 1 - k) * step, rr = inside(0) / Math.cos(PI / p.sides) + 0.1, mean = K.sidesArea(p.sides), seat = K.SLIDE.seat;
-  const w = Math.min(rr * 1.24, 14), H = clamp(0.5 * rr, 3.5, 6.5), reach = M.windowLength(rr, w, H) * p.fix.open;
+function slide(notes, head, key, how = {}) {
+  const box = pocket(), S = box ? K.POCKET : K.SLIDE, n = p.sections, f = hz(notes[0]), step = K.slideStep(p.slide, S), r0 = (box ? clamp(4 * (587 / f) ** 0.5, 3.6, 5.5) : clamp(4.8 * (587 / f) ** 0.75, 3.8, 8)) * p.wide / 100;
+  const inside = k => r0 + (n - 1 - k) * step, mean = K.sidesArea(box ? S.faces : p.sides), seat = S.seat, rr = box ? inside(0) : inside(0) / Math.cos(PI / p.sides) + 0.1;
+  const w = box ? rr : Math.min(rr * 1.24, 14), H = box ? clamp(0.42 * rr, 3.8, 7) : clamp(0.5 * rr, 3.5, 6.5), reach = M.windowLength(box ? rr * mean : rr, w, H) * p.fix.open;
   // The joints as parts of the length, the widest section's foot first; it holds the others, so it is the longest.
   let parts = [], memo = 0, js = [];
   const joints = L => parts.map(v => v * L);
-  const r = (x, L) => { if (L !== memo) { memo = L; js = joints(L); } const k = js.findIndex(j => x < j), c = inside(k < 0 ? n - 1 : k) * mean; return k ? c : rr + (c - rr) * K.smooth((x - 10) / 14); };
+  const r = (x, L) => { if (L !== memo) { memo = L; js = joints(L); } const k = js.findIndex(j => x < j), c = inside(k < 0 ? n - 1 : k) * mean; return k || box ? c : rr + (c - rr) * K.smooth((x - 10) / 14); };
   const thumb = $('thumb').checked ? notes.length - 2 : -1;
-  let sizes = (notes.length >= 7 ? [1.05, 1.15, 0.8, 1, 1, 0.85, 0.8] : [1, 1, 1, 1, 0.8]).map(v => v * 0.52 * p.holes / 100), d = null;
-  const plan = passes => { memo = 0; const was = d; return M.layout({r, mouth: reach}, notes.map(hz), i => ({r: clamp(sizes[i] * (was ? r(was.holes[i].x, was.length) : r0 * 1.3), 1.5, 5.2), t: K.SLIDE.wall, a: i === thumb ? PI : 0}), passes); };
+  let sizes = (notes.length >= 7 ? [1.05, 1.15, 0.8, 1, 1, 0.85, 0.8] : [1, 1, 1, 1, 0.8]).map(v => v * (box ? 0.43 : 0.52) * p.holes / 100), d = null;
+  const plan = passes => { memo = 0; const was = d; return M.layout({r, mouth: reach}, notes.map(hz), i => ({r: clamp(sizes[i] * (was ? r(was.holes[i].x, was.length) : r0 * 1.3), 1.4, 5.2), t: S.wall, a: i === thumb ? PI : 0}), passes); };
   // How far a design is from one that fingers fit, with no hole cutting into the edge of a joint: 0 is good.
   const clash = (at, h) => Math.max(0, h.r + 1.6 - Math.abs(h.x - at)) + Math.max(0, h.r + 1 - Math.abs(h.x - at + seat));
   const faults = d => {
@@ -270,7 +293,8 @@ function slide(notes, head, key) {
     let v = 0;
     for (const at of j.slice(0, -1)) for (const h of d.holes) v += 0.5 * clash(at, h);
     for (let i = 1; i < f.length; ++i) { const g = f[i].x - f[i - 1].x; v += Math.max(0, f[i].r + f[i - 1].r + 5 - g) * 3 + (f.length === 6 && i === 3 ? 0 : Math.max(0, g - 46)); }
-    for (let k = 1; k < n; ++k) v += 5 * Math.max(0, j[k] - j[k - 1] + seat + 1.5 - j[0]) + 5 * Math.max(0, 14 - j[k] + j[k - 1]);
+    if (box) for (const h of d.holes) v += 2 * Math.max(0, j[0] + h.r + 1.5 - h.x);
+    for (let k = 1; k < n; ++k) v += 5 * Math.max(0, j[k] - j[k - 1] + seat + 1.5 - j[0]) + 5 * Math.max(0, seat + 2 - j[k] + j[k - 1]);
     return v;
   };
   // Start even, then nudge one joint or one hole's size at a time and keep what helps.
@@ -281,39 +305,57 @@ function slide(notes, head, key) {
   const any = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (let i = 0; i < 120 && best > 0.01; ++i) {
     const was = [parts, sizes, d], k = Math.floor(any() * (n - 1 + sizes.length)), by = any() * 2 - 1;
-    if (k < n - 1) parts = parts.map((v, q) => q === k ? v + by * 14 / L0 : v); else sizes = sizes.map((v, q) => q === k - n + 1 ? clamp(v * (1 + 0.3 * by), 0.3, 0.75) : v);
+    if (k < n - 1) parts = parts.map((v, q) => q === k ? v + by * 14 / L0 : v); else sizes = sizes.map((v, q) => q === k - n + 1 ? clamp(v * (1 + 0.3 * by), 0.3, box ? 0.52 : 0.75) : v);
     d = plan(2);
     const now = faults(d);
     if (now < best) best = now; else [parts, sizes, d] = was;
   }
   // The last word on the lengths, with the holes' sizes as they ended up.
   const last = d.holes.map(h => h.r); memo = 0;
-  d = M.layout({r, mouth: reach}, notes.map(hz), i => ({r: last[i], t: K.SLIDE.wall, a: i === thumb ? PI : 0}), 6);
+  d = M.layout({r, mouth: reach}, notes.map(hz), i => ({r: last[i], t: S.wall, a: i === thumb ? PI : 0}), 6);
   memo = 0;
   const j = joints(d.length);
   const short = Math.max(...j.slice(1).map((v, k) => v - j[k] + seat)) + 1 > j[0];
-  const made = K.slider({r: r0, joints: j, w, H, head, key, holes: d.holes, sides: p.sides, twist: p.twist * PI / 180 / 100, gap: p.slide, joinGap: p.gap, nu: NU});
-  return {made, d, L: d.length, holes: d.holes, short, rr, j};
+  const made = K.slider({r: r0, joints: j, w, H, head, key, holes: d.holes, sides: p.sides, twist: p.twist * PI / 180 / 100, gap: p.slide, joinGap: p.gap, nu: NU, pocket: box, ...how});
+  return {made, d, L: d.length, holes: d.holes, short, rr, j, cased: box && d.holes.some(h => h.x < j[0] + h.r), width: x => x < j[0] ? rr + (box ? S.shell : 3) : r(x, d.length) / mean + S.wall};
 }
 function folding() {
   const t = p.type, notes = tones(), problems = [], head = t === 'whistle' ? 'end' : 'side', two = t === 'two';
-  const sides = [slide(notes, head, two)];
-  if (two) sides.push(p.drone === 'same' ? sides[0] : slide([p.drone === 'fifth' ? notes[0] + 7 : notes[0]], head, true));
+  const whole = two && pocket() && p.one !== 'halves', how = whole ? {join: true} : {};
+  const sides = [slide(notes, head, two && !whole, how)];
+  if (two) sides.push(slide(p.drone === 'same' ? notes : [p.drone === 'fifth' ? notes[0] + 7 : notes[0]], head, !whole, whole ? {join: true, flatPlug: true} : {}));
   checks(sides[0], problems);
-  const built = [], objects = [], H0 = sides[0].made.top;
+  const built = [], folded = [], objects = [], H0 = sides[0].made.top, box = pocket(), words = $('words').value.trim();
   let total = 0;
   sides.forEach((s, i) => {
-    if (s.short) problems.push('The sections came out longer than the widest one can hold. Change the number of sections.');
-    const flat = s.made.sections.flatMap(q => q.sheets), open = s.made.sections.flatMap(q => Lamp.moved(K.turn(q.sheets, q.turn), 0, 0, -q.shift));
-    const out = [body('Flute', open)], mirror = i === 1;
-    built.push(...(mirror ? mapped(out, (x, y, z) => [x, y, H0 + s.made.top - z]) : out));
-    objects.push({name: two ? `Folding flute side ${i + 1}` : 'Folding flute', parts: mapped([body('Flute', flat)], mirror ? (x, y, z) => [x, -y, z] : (x, y, z) => [x, y, z])});
-    total += s.made.top + s.L - s.j[0];
+    if (s.short) problems.push('The sections came out longer than the case can hold. Change the number of sections.');
+    if (s.cased) problems.push('A finger hole falls on the case. Use fewer sections or a lower key.');
+    // In one piece the second side prints foot up, so its sections stand on the middle: on a gap, or on a soluble layer.
+    const m = s.made, up = whole && i === 1, gap = p.one === 'soluble' ? 0.6 : clamp(1.2 * printer.layer, 0.2, 0.3);
+    const flat = [body('Flute', m.sections.flatMap(q => up && q.k ? Lamp.moved(q.sheets, 0, 0, m.zw - gap - q.top) : q.sheets))], open = [body('Flute', m.sections.flatMap(q => Lamp.moved(K.turn(q.sheets, q.turn), 0, 0, -q.shift)))];
+    const name = [];
+    if (box && words && i === 0) { // along the face at the back of the case
+      const lo = K.POCKET.neck + K.POCKET.rim + 2, long = m.top - lo - 4;
+      name.push(trim('Name', K.xf([words3d(words, 0, 0, Math.min(8, m.R * 0.5), long, 0)], (x, y, z) => [-m.R - z, y, lo + long / 2 + x])));
+    }
+    const put = i ? (x, y, z) => [x, y, H0 + m.top - z] : (x, y, z) => [x, y, z], what = two ? `Folding flute side ${i + 1}` : 'Folding flute';
+    built.push(...mapped([...open, ...name], put)); folded.push(...mapped([...flat, ...name], put));
+    if (up) {
+      const soluble = p.one === 'soluble' ? [{name: 'Soluble layer', fil: 'fSup', sheets: K.faceted([K.turned([[m.zw - gap, m.round - 0.2], [m.zw, m.round - 0.2]])], 6)}] : [];
+      objects[0].name = 'Pocket flute';
+      objects[0].parts.push(...mapped([...flat, ...soluble], (x, y, z) => [x, y, H0 + m.top - 0.02 - z]));
+    } else objects.push({name: what, parts: mapped([...flat, ...name], i ? (x, y, z) => [x, -y, z] : (x, y, z) => [x, y, z])});
+    if (box) {
+      const cap = [trim('Cap', m.cap)];
+      folded.push(...mapped(mapped(cap, (x, y, z) => [x, y, z - m.floor]), put));
+      objects.push({name: two ? `Cap ${i + 1}` : 'Cap', parts: cap});
+    }
+    total += m.top + s.L - s.j[0];
   });
-  if (two) objects.push({name: 'Flute key', parts: [body('Key', K.keyPin(sides[0].rr))]});
-  const g = sides[0];
-  return {built: lay(built), objects, problems: [...new Set(problems)], holes: g.holes, notes, g: {d: g.d},
-    facts: `${f1(total)} mm long pulled out, ${f1(sides.reduce((v, s) => v + s.made.top, 0))} mm folded, in ${p.sections} sections${two ? ' each side' : ''}. Holes ${[...g.holes].sort((a, b) => a.x - b.x).map(h => f1(h.x)).join(', ')} mm from the blade.`};
+  if (two && !whole) objects.push({name: 'Flute key', parts: [body('Key', K.keyPin(sides[0].rr))]});
+  const g = sides[0], small = sides.reduce((v, s) => v + s.made.top + (box ? s.made.floor : 0), 0);
+  return {built: lay(built), folded: lay(folded), objects, problems: [...new Set(problems)], holes: g.holes, notes, g: {d: g.d}, width: g.width,
+    facts: `${f1(total)} mm long pulled out, ${f1(small)} mm folded${box ? ` and ${f1(2 * g.made.R)} mm wide` : ''}, in ${p.sections} sections${two ? ' each side' : ''}. Holes ${[...g.holes].sort((a, b) => a.x - b.x).map(h => f1(h.x)).join(', ')} mm from the blade.`};
 }
 
 // A pan flute, its blowing edges on the bed.
@@ -415,13 +457,27 @@ function ocarina() {
     facts: `${f1(b[1] - a[1])} mm long, ${f1(b[2])} mm tall with its mouthpiece, with ${f1(room / 1000)} cm³ of air inside. Holes ${holes.map(h => f1(2 * h.r)).join(', ')} mm wide.`};
 }
 
-const make = () => p.type === 'pan' ? pan() : p.type === 'horn' ? horn() : p.type === 'ocarina' ? ocarina() : folds() ? folding() : straight();
+const make = () => p.type === 'pan' ? pan() : p.type === 'horn' ? horn() : p.type === 'ocarina' ? ocarina() : p.type === 'snake' ? snaking() : folds() ? folding() : straight();
 
 // ---------------------------------------------------------------------------------------------------------------
 // The fingering: a column for each note, the hole nearest the mouth at the top, the thumb's beside it.
 function chart(r) {
   const svg = (w, h, s) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-size="12" fill="currentColor">${s}</svg>`;
   if (r.pipes) return r.pipes.map(q => noteName(q.m)).join(' · ');
+  if (r.width) {
+    // A drawing of the flute for each note, its holes where they are.
+    const L = r.g.d.length, k = 176 / L, col = Math.max(38, 2 * k * r.width(1) + 12), y0 = 42;
+    let s = '';
+    const edge = side => { let d = ''; for (let i = 0; i <= 88; ++i) { const x = L * i / 88; d += ` ${(side * k * Math.max(r.width(Math.min(x, L - 0.01)), 5)).toFixed(1)},${(y0 + k * x).toFixed(1)}`; } return d; };
+    const body = `M${edge(1).trim()} L${edge(-1).trim().split(' ').reverse().join(' ')} L${(-k * r.width(1)).toFixed(1)},${y0 - 20} L${(k * r.width(1)).toFixed(1)},${y0 - 20} Z`;
+    r.notes.forEach((m, c) => {
+      const x = col / 2 + c * col;
+      s += `<g transform="translate(${x} 0)"><text y="13" text-anchor="middle">${noteName(m)}</text><path d="${body}" fill="none" stroke="currentColor" stroke-opacity="0.45"/><rect x="-4" y="${y0 - 4}" width="8" height="4" fill="currentColor" fill-opacity="0.45"/>`;
+      r.holes.forEach((h, i) => { const y = y0 + k * h.x, far = k * r.width(h.x) + 7; s += `<circle cx="${h.a ? far : 0}" cy="${y.toFixed(1)}" r="${Math.max(3.4, k * h.r).toFixed(1)}" fill="${i < c ? 'none' : 'var(--accent)'}" stroke="var(--accent)" stroke-width="1.5"/>`; });
+      s += '</g>';
+    });
+    return svg(col * r.notes.length + 8, y0 + 184, s);
+  }
   const n = r.holes.length, front = r.holes.map((h, i) => [h, i]).filter(([h]) => !h.a), thumbs = r.holes.map((h, i) => [h, i]).filter(([h]) => h.a), col = 34, step = 16;
   const H = 30 + 16 * thumbs.length + step * front.length + 8;
   let s = '';
@@ -452,20 +508,23 @@ function slider(parent, key, label, min, max, step) {
 const buttons = (box, attr, list, pick) => { for (const [v, name, sub] of list) {
   const b = document.createElement('button'); b.dataset[attr] = v; b.innerHTML = name + (sub ? `<small>${sub}</small>` : '');
   b.onclick = () => { pick(v); update(); }; $(box).appendChild(b); } };
-buttons('types', 'type', TYPES, v => { if (v === p.type) return; p.type = v; p.key = RANGE[v][2]; p.scale = v === 'horn' ? 'penta' : v === 'pan' || v === 'ocarina' || v === 'whistle' || v === 'cross' ? 'major' : 'penta'; if (v === 'horn') p.style = 'carved'; else if (v === 'ocarina' || v === 'pan') p.style = 'plain'; else if (p.style === 'carved' || p.style === 'plain') p.style = 'twist'; });
+buttons('types', 'type', TYPES, v => { if (v === p.type) return; p.type = v; p.key = RANGE[v][2]; many(); p.drone = 'root'; p.scale = v === 'horn' ? 'penta' : v === 'pan' || v === 'ocarina' || v === 'whistle' || v === 'cross' ? 'major' : 'penta'; if (v === 'horn') p.style = 'carved'; else if (v === 'ocarina' || v === 'pan') p.style = 'plain'; else if (p.style === 'carved' || p.style === 'plain') p.style = 'twist'; });
 buttons('scales', 'scale', Object.entries(SCALES).map(([k, v]) => [k, v[0]]), v => { p.scale = v; });
 buttons('styles', 'style', LOOKS, v => { p.style = v; });
-const FILS = [['fBody', 'Flute'], ['fTrim', 'Rings and trim']];
+const FILS = [['fBody', 'Flute'], ['fTrim', 'Rings and trim'], ['fSup', 'Soluble layer']];
 $('fils').innerHTML = FILS.map(([k, label]) => `<div class="fil" id="row-${k}"><span>${label}</span>` + [1, 2, 3, 4].map(n => `<button data-fil="${k}" data-n="${n}">${n}</button>`).join('') + '</div>').join('');
 for (const b of document.querySelectorAll('[data-fil]')) b.onclick = () => { p[b.dataset.fil] = +b.dataset.n; update(); };
 const rows = {sides: slider($('styleSliders'), 'sides', 'Sides or ribs', 3, 10, 1), twist: slider($('styleSliders'), 'twist', 'Twist (° in 10 cm)', 0, 180, 5),
-  sections: slider($('styleSliders'), 'sections', 'Sections', 3, 6, 1), pipes: slider($('styleSliders'), 'pipes', 'Pipes', 5, 22, 1), rows: slider($('styleSliders'), 'rows', 'Rows', 1, 2, 1), curve: slider($('styleSliders'), 'curve', 'Curve (° each half)', 0, 50, 5),
+  sections: slider($('styleSliders'), 'sections', 'Sections', 3, 10, 1), pipes: slider($('styleSliders'), 'pipes', 'Pipes', 5, 22, 1), legs: slider($('styleSliders'), 'legs', 'Legs', 2, 5, 1), rows: slider($('styleSliders'), 'rows', 'Rows', 1, 2, 1), curve: slider($('styleSliders'), 'curve', 'Curve (° each half)', 0, 50, 5),
   wide: slider($('fitSliders'), 'wide', 'Width (%)', 80, 130, 5), holes: slider($('fitSliders'), 'holes', 'Finger holes (%)', 70, 130, 5), piece: slider($('fitSliders'), 'piece', 'Longest piece', 100, 400, 5),
   gap: slider($('fitSliders'), 'gap', 'Joint gap', 0.05, 0.4, 0.05), slide: slider($('fitSliders'), 'slide', 'Sliding gap', 0.2, 0.6, 0.05)};
 for (const b of document.querySelectorAll('[data-a4]')) b.onclick = () => { p.a4 = +b.dataset.a4; update(); };
 for (const b of document.querySelectorAll('[data-drone]')) b.onclick = () => { p.drone = b.dataset.drone; update(); };
+for (const b of document.querySelectorAll('[data-one]')) b.onclick = () => { p.one = b.dataset.one; update(); };
+for (const b of document.querySelectorAll('[data-folding]')) b.onclick = () => { p.folding = b.dataset.folding; many(); update(); };
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { p.view = b.dataset.view; update(); };
-for (const id of ['fold', 'thumb', 'rings', 'dragon', 'stand']) $(id).onchange = update;
+$('fold').onchange = () => { many(); update(); };
+for (const id of ['thumb', 'rings', 'dragon', 'stand']) $(id).onchange = update;
 $('words').oninput = update;
 $('key').onchange = () => { p.key = +$('key').value; update(); };
 
@@ -485,27 +544,32 @@ $('correct').onclick = () => {
 };
 $('uncorrect').onclick = () => { p.fix = {...p.fix, [family()]: 1}; $('fixTip').textContent = ''; update(); };
 
+// Fewer sections for a short flute, so its holes clear the case.
+const many = () => sliders.sections(pocket() ? (p.key >= 72 ? 5 : 7) : 4);
 const viewer = new SharpViewer($('canvas'));
 viewer.pitch = 0.75; viewer.yaw = -PI / 2 + 0.25;
 let timer = 0, shownAs = '';
 const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
 function update() {
-  const t = p.type, pipe = !['pan', 'horn', 'ocarina'].includes(t), fold = folds(), show = (id, v) => (typeof id === 'string' ? $(id) : id).classList.toggle('hidden', !v);
+  const t = p.type, pipe = !['pan', 'horn', 'ocarina', 'snake'].includes(t), fold = folds(), show = (id, v) => (typeof id === 'string' ? $(id) : id).classList.toggle('hidden', !v);
   const [lo, hi] = RANGE[t];
-  if (t === 'pair' && p.drone === 'fifth') p.drone = 'root';
+  if (t === 'pair' && p.drone === 'fifth' || t !== 'snake' && p.drone === 'none') p.drone = 'root';
+  const snake = t === 'snake', one = fold && pocket() && t === 'two';
   p.key = clamp(p.key, lo, hi);
   $('key').innerHTML = Array.from({length: hi - lo + 1}, (_, i) => `<option value="${hi - i}">${noteName(hi - i)} is the lowest note, ${f1(hz(hi - i))} Hz</option>`).join('');
   $('key').value = p.key;
-  on('type', t); on('scale', p.scale); on('a4', p.a4); on('drone', p.drone); on('style', p.style); on('view', p.view);
+  on('type', t); on('scale', p.scale); on('a4', p.a4); on('drone', p.drone); on('style', p.style); on('folding', p.folding); if (p.view === 'folded' && !fold) p.view = 'built'; on('view', p.view);
   for (const b of document.querySelectorAll('[data-fil]')) b.classList.toggle('on', p[b.dataset.fil] === +b.dataset.n);
-  show('foldRow', ['whistle', 'side', 'two'].includes(t)); show('thumbRow', pipe); show('droneRow', t === 'two' || t === 'pair'); show('fifth', t === 'two');
-  show('styleBox', t !== 'pan' && !fold);
+  show('foldKinds', fold); show('foldedView', fold); show('foldRow', ['whistle', 'side', 'two'].includes(t)); show('thumbRow', pipe || snake); show('droneRow', t === 'two' || t === 'pair' || snake); show('fifth', t === 'two' || snake); show('alone', snake);
+  show('oneRow', one); on('one', p.one);
+  $('oneTip').textContent = {free: 'Prints standing, no supports. The sections of the upper side rest on a thin gap and break free with a firm pull.', soluble: 'The sections of the upper side print on a thin layer of soluble filament, such as PVA. Wash it out with water.', halves: 'Both sides print foot down, the cleanest way, and a key joins them in the middle.'}[p.one];
+  show('styleBox', t !== 'pan' && !fold && !snake);
   for (const b of document.querySelectorAll('[data-style]')) b.classList.toggle('hidden', t === 'ocarina' && !['plain', 'carved'].includes(b.dataset.style));
-  show(rows.sides, fold || pipe && ['twist', 'waves'].includes(p.style) || t === 'horn' && ['twist', 'waves'].includes(p.style)); show(rows.twist, fold || t !== 'pan' && t !== 'ocarina' && ['twist', 'waves'].includes(p.style));
-  show(rows.sections, fold); show(rows.pipes, t === 'pan'); show(rows.rows, t === 'pan'); show(rows.curve, t === 'horn');
-  show(rows.holes, pipe); show(rows.piece, pipe && !fold); show(rows.gap, t === 'horn' || t === 'two' || pipe && !fold); show(rows.slide, fold); show('slideTip', fold);
-  show('ringsRow', pipe && !fold); show('dragonRow', pipe && !fold && t !== 'pair'); show('standRow', t === 'ocarina'); show('nameBox', t === 'pan');
-  show('row-fTrim', !fold && t !== 'horn');
+  show(rows.sides, fold && !pocket() || !fold && pipe && ['twist', 'waves'].includes(p.style) || t === 'horn' && ['twist', 'waves'].includes(p.style)); show(rows.twist, fold && !pocket() || !fold && !snake && t !== 'pan' && t !== 'ocarina' && ['twist', 'waves'].includes(p.style));
+  show(rows.sections, fold); show(rows.legs, snake); show(rows.pipes, t === 'pan'); show(rows.rows, t === 'pan'); show(rows.curve, t === 'horn');
+  show(rows.holes, pipe || snake); show(rows.piece, pipe && !fold); show(rows.gap, t === 'horn' || t === 'two' && !(one && p.one !== 'halves') || fold && pocket() || pipe && !fold); show(rows.slide, fold); show('slideTip', fold);
+  show('ringsRow', pipe && !fold); show('dragonRow', pipe && !fold && t !== 'pair'); show('standRow', t === 'ocarina'); show('nameBox', t === 'pan' || fold && pocket());
+  show('row-fTrim', (!fold || pocket()) && t !== 'horn' && !snake); show('row-fSup', one && p.one === 'soluble');
   show('uncorrect', p.fix[family()] !== 1);
   clearTimeout(timer);
   timer = setTimeout(render, 60);
@@ -515,12 +579,14 @@ const HOWTO = {
   whistle: ['Blow gently into the top. Blow harder for the same notes an octave up.'],
   cross: ['Rest the mouth hole on your lower lip and blow across it, not into it. This one takes practice.'],
   side: ['Hold it sideways, put your lips round the raised mouth and blow straight in.'],
-  two: ['Push the key into one side, then the other side onto it, with the two mouths together. A drop of glue holds it for good.', 'Put your lips round both mouths. One side plays the tune, the other one hums along.'],
+  two: ['Put your lips round both mouths. One side plays the tune, the other one hums along.'],
   pair: ['Put your lips round both mouths. One pipe plays the tune, the other one hums along.'],
   pan: ['Blow across the top of a pipe, as you would across a bottle. Sand the edge smooth first.'],
+  snake: ['Prints lying flat on its back, so no brim is needed.', 'Blow gently into the top. With two pipes, put your lips round both.'],
   horn: ['Push the joint into one half, then the other half onto it, with the holes in line. Glue keeps the air in.', 'Every hole you open makes the note higher, so any hole of the right size will do: try your own fingerings.'],
   ocarina: ['Hold it in both hands with the mouthpiece towards you, fingers on one face and thumbs on the other.', 'Blow gently. Blowing harder bends the note up; it has no second octave.'],
-  fold: ['Let it cool, then turn and pull each section until it clicks tight. Turn the other way to fold it.'],
+  pocket: ['Let it cool, then press on the smallest section from the foot to free the sections, and pull them out straight until each one sits tight. Line the holes up.', 'To fold it, push the sections back in, smallest first, and press the cap on.'],
+  twisted: ['Let it cool, then turn and pull each section until it sits tight. Turn the other way to fold it.'],
 };
 // Filament colours in the preview.
 const COLOURS = [null, [0.36, 0.42, 0.86], [0.9, 0.7, 0.25], [0.3, 0.68, 0.52], [0.8, 0.8, 0.84]];
@@ -529,7 +595,7 @@ function render() {
   try { r = make(); }
   catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; $('problem').classList.remove('hidden'); return; }
   const shown = [], colour = q => COLOURS[p[q.fil]];
-  if (p.view === 'built') for (const q of r.built) shown.push({sheets: q.sheets, colour: colour(q)});
+  if (p.view !== 'print') for (const q of p.view === 'folded' && r.folded || r.built) shown.push({sheets: q.sheets, colour: colour(q)});
   else {
     let x = 0;
     for (const o of r.objects) {
@@ -539,15 +605,15 @@ function render() {
     }
   }
   // Each kind from where it looks its best; after that the view stays as it was turned.
-  const as = p.type + p.view;
-  if (as !== shownAs) { shownAs = as; [viewer.yaw, viewer.pitch] = p.view === 'print' ? [0.35, 0.3] : ({pan: [PI - 0.35, 0.2], horn: [0.1, 0.25], ocarina: [0.35, 0.22]})[p.type] || [-PI / 2 + 0.25, 0.75]; viewer.zoom = 1.12; }
+  const as = p.type + p.view + folds();
+  if (as !== shownAs) { shownAs = as; [viewer.yaw, viewer.pitch] = p.view === 'print' ? [0.35, 0.3] : ({pan: [PI - 0.35, 0.2], horn: [0.1, 0.25], snake: [-PI / 2 - 0.15, 1.05], ocarina: [0.35, 0.22]})[p.type] || [-PI / 2 + 0.25, 0.75]; viewer.zoom = 1.12; }
   viewer.show(shown, false, false);
   for (const o of r.objects) { const [lo, hi] = Lamp.bounds(o.parts.flatMap(q => q.sheets)); if (hi[2] - lo[2] > printer.height) r.problems.push(`${o.name} is ${f1(hi[2] - lo[2])} mm tall, more than the printer's ${printer.height} mm.`); if (hi[0] - lo[0] > printer.bed[0] || hi[1] - lo[1] > printer.bed[1]) r.problems.push(`${o.name} is bigger than the bed.`); }
   $('problem').innerHTML = [...new Set(r.problems)].join('<br>');
   $('problem').classList.toggle('hidden', !r.problems.length);
   $('chart').innerHTML = chart(r);
-  $('chartTip').textContent = r.pipes ? 'One pipe for each note, the lowest first.' : 'Filled is closed. The hole nearest your mouth is at the top' + (r.holes.some(h => h.a) ? ', with the thumb hole above the rest.' : '.');
-  $('howto').innerHTML = [HOWTO.all[0], ...(p.type === 'pan' ? [] : [HOWTO.all[1]]), ...(folds() ? HOWTO.fold : []), ...HOWTO[p.type]].map(v => `<li>${v}</li>`).join('');
+  $('chartTip').textContent = r.pipes ? 'One pipe for each note, the lowest first.' : 'Filled is closed. The hole nearest your mouth is at the top' + (r.holes.some(h => h.a) ? r.width ? ', and the thumb hole is drawn beside it.' : ', with the thumb hole above the rest.' : '.');
+  $('howto').innerHTML = [...(p.type === 'snake' ? [HOWTO.all[0].replace('Use a brim on tall pieces, 0.2', 'Use 0.2')] : [HOWTO.all[0]]), ...(p.type === 'pan' ? [] : [HOWTO.all[1]]), ...(folds() ? HOWTO[p.folding] : []), ...(r.objects.some(o => o.name === 'Flute key') ? ['Push the key into one side, then the other side onto it, with the two mouths together. A drop of glue holds it for good.'] : []), ...HOWTO[p.type]].map(v => `<li>${v}</li>`).join('');
   $('facts').textContent = r.facts;
   window.lastMade = r;
 }
