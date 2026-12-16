@@ -51,6 +51,7 @@ Each maker sits in the **Make** menu, and under Add Models when you right-click 
 - **Star maps:** the real sky over any place and night, as a card, a full-sky print or a coaster.
 - **Picture frames, lampshades, lithophanes, boxes, TPU bags and ink stamps.**
 - **Block figures:** a poseable figure in snap-together pieces, at brick scale or bigger for display.
+- **Mirror birds:** half a bird with a flat side; on a mirror the reflection makes the other half. Eight birds, with the wings in any position.
 - **Nesting dolls:** smaller copies of your objects that fit inside each other.
 - **Fit to head:** scales a crown, headband or mask to a head of your size.
 
