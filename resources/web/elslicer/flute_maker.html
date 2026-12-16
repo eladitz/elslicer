@@ -176,9 +176,9 @@ function cutsFor(top, holes, B, ramp) {
 }
 
 // One pipe designed for its notes: the bore, the holes and the solids' settings.
-function design(notes, head, second) {
+function design(notes, head, window = 1.24) {
   const f = hz(notes[0]), cross = head === 'across', rb = clamp(6.5 * (587 / f) ** 0.75 * (cross ? 0.9 : 1), 4.5, 12) * p.wide / 100, wall = 2.8;
-  const w = rb * 1.24, H = clamp(0.62 * rb, 3, 6.5), mouth = cross ? clamp(rb * 0.56, 3.2, 5.5) : 0;
+  const w = rb * window, H = clamp(0.62 * rb, 3, 6.5), mouth = cross ? clamp(rb * 0.56, 3.2, 5.5) : 0;
   const reach = (cross ? 42 * (rb / 9.5) ** 2 / (mouth / 5.5) : M.windowLength(rb, w, H)) * p.fix[family()];
   const sizes = notes.length === 7 || notes.length === 8 ? [1.08, 1.2, 0.8, 0.95, 0.95, 0.8, 0.75] : [1, 1, 1, 1, 0.8];
   const thumb = $('thumb').checked ? notes.length - 2 : -1;
@@ -257,18 +257,21 @@ function straight() {
 
 // One or two pipes folded back and forth, flat on the bed.
 function snaking() {
-  const notes = tones(), problems = [], g = design(notes, 'end'), faces = 8, R = g.rb + g.wall, s = 2 * g.rb + g.wall + 0.3, parts = [], bend = PI * s / 2;
-  const pipes = [g, ...(p.drone === 'none' ? [] : [p.drone === 'same' ? g : design([notes[0] + (p.drone === 'fifth' ? 7 : 0)], 'end')])], spots = [];
+  const notes = tones(), problems = [], g = design(notes, 'end', 0.82), R = g.rb + g.wall, s = 2 * g.rb + g.wall + 0.3, parts = [], bend = PI * s / 2;
+  const pipes = [g, ...(p.drone === 'none' ? [] : [p.drone === 'same' ? g : design([notes[0] + (p.drone === 'fifth' ? 7 : 0)], 'end', 0.82)])], spots = [];
   pipes.forEach((q, i) => {
-    const m = K.pipe({...q, cuts: [], style: {kind: 'plain'}, nu: 128, gap: p.gap, square: true, faces, step: 1.5}), n = p.legs;
+    // The window is on the side, away from the other pipe, so its blade and its windway stand upright on the bed.
+    const twin = pipes.length > 1, aside = twin ? PI / 2 : -PI / 2, n = p.legs;
+    const m = K.pipe({...q, holes: q.holes.map(h => ({...h, a: h.a - aside})), tip: 0, cuts: [], style: {kind: 'plain'}, nu: 144, gap: p.gap, square: true, plane: true, flatPlug: true, step: 1.5});
     // The first leg is longer by its head, which stands clear of the bends.
-    const head = m.top - q.L + m.ramp + 4, leg = (m.top - head - (n - 1) * bend) / n, first = leg + head;
+    const head = m.top - q.L + (twin ? s / 2 + R + 3 : m.ramp + 4), leg = (m.top - head - (n - 1) * bend) / n, first = leg + head;
     if (leg < 12) problems.push('There are too many legs for so short a flute.');
-    const side = i ? -1 : 1, lay = sheets => Lamp.moved(K.snake(sheets, m.top, first, Math.max(leg, 1), s, side), side * (pipes.length > 1 ? s / 2 : 0), 0, 0);
-    parts.push(body(i ? 'Second pipe' : 'Flute', lay(K.faceted(m.pieces[0].sheets, faces))));
+    const side = i ? -1 : 1, lay = sheets => Lamp.moved(K.snake(sheets, m.top, first, Math.max(leg, 1), s, side), side * (twin ? s / 2 : 0), 0, 0);
+    parts.push(body(i ? 'Second pipe' : 'Flute', lay(K.house(K.turn(m.pieces[0].sheets, aside), q.rb, q.wall, aside, Math.atan(q.w / 2 / q.rb)).sheets)));
     for (const h of q.holes) if (!h.a) { const b = Lamp.bounds(lay([Lamp.box(R, R + 1, -0.1, 0.1, q.L - h.x - 0.1, q.L - h.x + 0.1)])); spots.push([(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, h.r]); }
   });
   for (let i = 0; i < spots.length; ++i) for (let k = 0; k < i; ++k) if (Math.hypot(spots[i][0] - spots[k][0], spots[i][1] - spots[k][1]) < spots[i][2] + spots[k][2] + 2) problems.push('Two finger holes run into each other. Change the number of legs.');
+  if (pipes.length > 1 && s + 2 * g.rb + 2 > 46) problems.push('The two mouths are wide apart for one breath. A higher key or a narrower bore brings them together.');
   const [lo, hi] = Lamp.bounds(parts.flatMap(q => q.sheets)), flat = parts.map(q => ({...q, sheets: Lamp.moved(q.sheets, 0, 0, -lo[2])}));
   return {built: flat, objects: [{name: pipes.length > 1 ? 'Double snake flute' : 'Snake flute', parts: flat}], problems: [...new Set(problems)], holes: g.holes, notes, g, width: () => R,
     facts: `${f1(hi[0] - lo[0])} × ${f1(hi[1] - lo[1])} × ${f1(hi[2] - lo[2])} mm, with ${f1(g.L)} mm of pipe folded into ${p.legs} legs${pipes.length > 1 ? ' on each side' : ''}. One piece.`};
@@ -278,7 +281,7 @@ function snaking() {
 function slide(notes, head, key, how = {}) {
   const box = pocket(), S = box ? K.POCKET : K.SLIDE, n = p.sections, f = hz(notes[0]), step = K.slideStep(p.slide, S), r0 = (box ? clamp(4 * (587 / f) ** 0.5, 3.6, 5.5) : clamp(4.8 * (587 / f) ** 0.75, 3.8, 8)) * p.wide / 100;
   const inside = k => r0 + (n - 1 - k) * step, mean = K.sidesArea(box ? S.faces : p.sides), seat = S.seat, rr = box ? inside(0) : inside(0) / Math.cos(PI / p.sides) + 0.1;
-  const w = box ? rr : Math.min(rr * 1.24, 14), H = box ? clamp(0.42 * rr, 3.8, 7) : clamp(0.5 * rr, 3.5, 6.5), reach = M.windowLength(box ? rr * mean : rr, w, H) * p.fix.open;
+  const w = box ? Math.min(rr, 13) : Math.min(rr * 1.24, 14), H = box ? clamp(0.42 * rr, 3.8, 7) : clamp(0.5 * rr, 3.5, 6.5), reach = M.windowLength(box ? rr * mean : rr, w, H) * p.fix.open;
   // The joints as parts of the length, the widest section's foot first; it holds the others, so it is the longest.
   let parts = [], memo = 0, js = [];
   const joints = L => parts.map(v => v * L);
@@ -323,15 +326,15 @@ function folding() {
   const t = p.type, notes = tones(), problems = [], head = t === 'whistle' ? 'end' : 'side', two = t === 'two';
   const whole = two && pocket() && p.one !== 'halves', how = whole ? {join: true} : {};
   const sides = [slide(notes, head, two && !whole, how)];
-  if (two) sides.push(slide(p.drone === 'same' ? notes : [p.drone === 'fifth' ? notes[0] + 7 : notes[0]], head, !whole, whole ? {join: true, flatPlug: true} : {}));
+  if (two) sides.push(slide(p.drone === 'same' ? notes : [p.drone === 'fifth' ? notes[0] + 7 : notes[0]], head, !whole, whole ? {join: true, flatPlug: true, feet: p.one === 'free'} : {}));
   checks(sides[0], problems);
   const built = [], folded = [], objects = [], H0 = sides[0].made.top, box = pocket(), words = $('words').value.trim();
   let total = 0;
   sides.forEach((s, i) => {
     if (s.short) problems.push('The sections came out longer than the case can hold. Change the number of sections.');
     if (s.cased) problems.push('A finger hole falls on the case. Use fewer sections or a lower key.');
-    // In one piece the second side prints foot up, so its sections stand on the middle: on a gap, or on a soluble layer.
-    const m = s.made, up = whole && i === 1, gap = p.one === 'soluble' ? 0.6 : clamp(1.2 * printer.layer, 0.2, 0.3);
+    // In one piece the second side prints foot up, so its sections stand on the middle: on small feet, or on a soluble layer.
+    const m = s.made, up = whole && i === 1, gap = p.one === 'soluble' ? 0.6 : -0.2;
     const flat = [body('Flute', m.sections.flatMap(q => up && q.k ? Lamp.moved(q.sheets, 0, 0, m.zw - gap - q.top) : q.sheets))], open = [body('Flute', m.sections.flatMap(q => Lamp.moved(K.turn(q.sheets, q.turn), 0, 0, -q.shift)))];
     const name = [];
     if (box && words && i === 0) { // along the face at the back of the case
@@ -381,7 +384,7 @@ function pan() {
   for (const s of [1, -1]) {
     const q = s > 0 ? front[front.length - 1] : front[0], cx = q.x + s * (q.r + t + 3.2), cy = q.r + t, poly = [[-5, -9], [4.6, -1], [4.6, 3.5], [-5, 9]];
     const reach = a => { const dx = Math.cos(a), dy = Math.sin(a); let best = 99; poly.forEach((v, i) => { const w = poly[(i + 1) % 4], ex = w[0] - v[0], ey = w[1] - v[1], k = dx * ey - dy * ex; if (Math.abs(k) < 1e-9) return; const l = (v[0] * ey - v[1] * ex) / k; if (l > 0) best = Math.min(best, l); }); return best; };
-    sheets.push(Lamp.sheet(72, 2, true, (i, j, f) => { const a = 2 * PI * i / 72, r = j ? reach(a) : 2.1; return [cx + s * r * Math.cos(a), cy + (f ? 1.6 : -1.6), z0 + 9 + r * Math.sin(a)]; }));
+    sheets.push(Lamp.sheet(72, 2, true, (i, j, f) => { const a = 2 * PI * i / 72, r = j ? reach(a) : K.rim({r: 2.1}, Math.cos(a), Math.sin(a)); return [cx + s * r * Math.cos(a), cy + (f ? 1.6 : -1.6), z0 + 9 + r * Math.sin(a)]; }));
   }
   const words = $('words').value.trim(), parts = [body('Pipes', sheets), bandParts];
   if (words) parts.push(body('Name', K.xf([words3d(words, 0, 0, band * 0.45, (x1 - x0) * 0.85, 0)], (x, y, z) => [-x, face(-x) + 1.6 + z, (z0 + z1) / 2 - y])));
@@ -395,7 +398,7 @@ function pan() {
 // A curved horn, closed at the tip, in two halves that stand on the cut and lean over.
 function horn() {
   const notes = tones(), problems = [], f = hz(notes[0]), t = 3.4, rb = clamp(7.5 * (330 / f) ** 0.4, 6, 9.5), rm = clamp(16 * (330 / f) ** 0.7, 12, 22) * p.wide / 100;
-  const w = rb * 1.35, H = 0.75 * rb, x0 = (t - 0.45) / 0.27 + 1, reach = M.windowLength(rb, w, H) * p.fix.closed;
+  const w = rb * 1.35, H = 0.75 * rb, x0 = K.rampOf(rb, t, w) + 1, reach = M.windowLength(rb, w, H) * p.fix.closed;
   const r = (x, L) => x < x0 ? rb : x < 0.42 * L ? rb + (rm - rb) * K.smooth((x - x0) / Math.min(0.42 * L - x0, 46)) : rm * (1 - 0.62 * Math.max(0, (x - 0.56 * L) / (0.44 * L)) ** 1.2);
   const n = notes.length - 1, apart = clamp(hz(64) / f * 24, 20, 27), spot = (i, L) => 0.93 * L - 4 - (i + (i > (n - 1) / 2 ? 0.55 : 0)) * Math.min(apart, 0.8 * L / (n + 0.55));
   const d = M.layoutClosed({r, mouth: reach}, notes.map(hz), spot, t), L = d.length, tip = Math.max(24, 0.3 * L), B = L + tip;
@@ -404,14 +407,16 @@ function horn() {
   const gaps = holes.map(h => h.z).sort((a, b) => a - b).map((z, i, s) => i ? z - s[i - 1] : 99);
   if (Math.min(...gaps) < 17) problems.push('The finger holes are closer together than fingers. A lower key or the pentatonic scale spreads them out.');
   const belly = z => { const x = B - z; return x <= L ? r(x, L) : r(L, L) - (r(L, L) + t - 1.2) * ((x - L) / tip) ** 1.3; };
-  const K1 = K.closed({rb, wall: t, B, w, H, belly, floor: tip, cone: true, holes, style: {...look(), kind: p.style}, nu: NU});
+  const K1 = K.closed({rb, wall: t, B, w, H, belly, floor: tip, cone: true, holes, style: {...look(), kind: p.style}, nu: NU, rise: Math.tan(K.TIP + p.curve * PI / 180)});
   // Cut at the widest place with no hole near it.
   let cut = B - 0.49 * L, best = Infinity;
   for (let z = B - 0.75 * L; z < B - 0.22 * L; z += 0.5) { const c = 100 * holes.reduce((v, h) => v + Math.max(0, h.r + 12 - Math.abs(h.z - z)), 0) + Math.abs(z - (B - 0.49 * L)); if (c < best) { best = c; cut = z; } }
   if (holes.some(h => Math.abs(h.z - cut) < h.r + 1.5)) problems.push('A finger hole falls on the joint. Try another key or scale.');
-  const rc = K1.inner(1.5, cut), tj = 1.5, deep = 8, socket = (a, z) => Math.abs(z - cut) < deep ? Math.max(K1.inner(a, z), rc + tj + p.gap) : K1.inner(a, z);
-  const lean = p.curve * PI / 180, rho = Math.max(K1.top - cut, cut) / Math.max(0.02, lean), arc = s => K.bend(s, rho, deep + 1);
-  const cutAt = [cut - deep, cut - deep + 0.02, cut + deep, cut + deep + 0.02];
+  const rc = K1.inner(1.5, cut), tj = 1.5, deep = 8, slope = (tj + p.gap) * K.RISE, socket = (a, z) => Math.max(K1.inner(a, z), rc + tj + p.gap - Math.max(0, Math.abs(z - cut) - deep) / K.RISE);
+  for (const h of holes) h.tip = h.z < cut ? -1 : 1; // the tip half prints the other way up
+  const lean = p.curve * PI / 180, rho = Math.max(K1.top - cut, cut) / Math.max(0.02, lean), flatTo = deep + slope + 1, arc = s => K.bend(s, rho, flatTo);
+  for (const h of holes) h.lean = Math.max(0, Math.abs(h.z - cut) - flatTo) / rho;
+  const cutAt = [cut - deep - slope, cut - deep, cut + deep, cut + deep + slope];
   const upper = arc(Lamp.moved(K1.part(cut, K1.top, socket, cutAt), 0, 0, -cut)), lower = arc(K.xf(K1.part(0, cut, socket, cutAt), (x, y, z) => [x, y, cut - z]));
   const sleeve = [K.turned([[0, rc + tj - 0.3, rc + 0.1], [0.6, rc + tj, rc + 0.1], [2 * deep - 1, rc + tj, rc + 0.1], [2 * deep - 0.4, rc + tj - 0.3, rc + 0.1]], 96)];
   const parts = [body('Horn', upper), body('Horn', K.xf(lower, (x, y, z) => [x, y, -z]))];
@@ -422,13 +427,14 @@ function horn() {
 // An ocarina, printed on its back edge with the mouthpiece up, and a stand that holds it mouthpiece down.
 function ocarina() {
   const notes = tones(), problems = [], f = hz(notes[0]), t = 3, rb = clamp(7 * (523 / f) ** 0.5, 5.5, 9), w = rb * 1.24, H = 0.62 * rb;
-  const e0 = Math.sqrt(w * H) / p.fix.closed, room = M.roomFor(f, e0), ramp = (t - 0.45) / 0.27 + 1, wide = p.wide / 100;
-  const shape = s => { const under = 33 * s, wi = Math.max(rb + 2, 15.5 * s * wide), E = 46 * s;
-    const c = z => { const u = clamp(z / under, 0, 1); return u < 0.42 ? [0.45 + 0.55 * Math.sin(PI / 2 * u / 0.42), 0.76 + 0.24 * Math.sin(PI / 2 * u / 0.42)] : [1 - ((u - 0.42) / 0.58) ** 1.8, 1 - ((u - 0.42) / 0.58) ** 1.3]; };
-    return {under, B: under + ramp, wi, belly: z => rb + (wi - rb) * c(z)[0], long: (a, z) => z >= under ? 0 : E * c(z)[1] * (Math.sin(a) > 0 ? 1.14 : 0.86), E}; };
+  const e0 = Math.sqrt(w * H) / p.fix.closed, room = M.roomFor(f, e0), ramp = K.rampOf(rb, t, w) + 1, wide = p.wide / 100;
+  // Taller than deep, and never narrowing faster than it can print: its shoulders are the ceiling inside.
+  const shape = s => { const under = 64 * s, wi = Math.max(rb + 2, 15.5 * s * wide), E = 38 * s, u0 = 0.22;
+    const c = z => { const u = clamp(z / under, 0, 1), v = (u - u0) / (1 - u0), q = Math.sin(PI / 2 * u / u0); return u < u0 ? [0.72 + 0.28 * q, 0.93 + 0.07 * q] : Array(2).fill(1 - (v < 0.2 ? v * v * 2.5 : v - 0.1) / 0.9); };
+    return {under, B: under + ramp, wi, belly: z => rb + (wi - rb) * c(z)[0], long: (a, z) => z >= under ? 0 : E * c(z)[1] * (Math.sin(a) > 0 ? 1.1 : 0.9), E}; };
   const volume = q => { let v = 0; for (let i = 0; i < 80; ++i) { const z = t + (q.under - t) * (i + 0.5) / 80; v += PI * q.belly(z) * (q.belly(z) + q.long(1, z) / 2 + q.long(-1, z) / 2) * (q.under - t) / 80; } return v + PI * rb * rb * ramp; };
   let lo = 0.3, hi = 4; for (let i = 0; i < 40; ++i) { const s = (lo + hi) / 2; volume(shape(s)) < room ? lo = s : hi = s; }
-  const q = shape(lo), holes = [], zr = 0.5 * q.under, n = notes.length - 1;
+  const q = shape(lo), holes = [], zr = 0.3 * q.under, n = notes.length - 1;
   // Fingers on one face, three for each hand, and a thumb by the window on the other.
   const hands = [['f', -1, 2], ['f', -1, 1], ['f', -1, 0], ['f', 1, 0], ['f', 1, 1], ['f', 1, 2]].slice(0, n === 7 ? 6 : n);
   if (n === 7) hands.push(['t', 1]);
@@ -562,7 +568,7 @@ function update() {
   for (const b of document.querySelectorAll('[data-fil]')) b.classList.toggle('on', p[b.dataset.fil] === +b.dataset.n);
   show('foldKinds', fold); show('foldedView', fold); show('foldRow', ['whistle', 'side', 'two'].includes(t)); show('thumbRow', pipe || snake); show('droneRow', t === 'two' || t === 'pair' || snake); show('fifth', t === 'two' || snake); show('alone', snake);
   show('oneRow', one); on('one', p.one);
-  $('oneTip').textContent = {free: 'Prints standing, no supports. The sections of the upper side rest on a thin gap and break free with a firm pull.', soluble: 'The sections of the upper side print on a thin layer of soluble filament, such as PVA. Wash it out with water.', halves: 'Both sides print foot down, the cleanest way, and a key joins them in the middle.'}[p.one];
+  $('oneTip').textContent = {free: 'Prints standing, no supports. The sections of the upper side stand on small feet that snap off with a firm pull.', soluble: 'The sections of the upper side print on a thin layer of soluble filament, such as PVA. Wash it out with water.', halves: 'Both sides print foot down, the cleanest way, and a key joins them in the middle.'}[p.one];
   show('styleBox', t !== 'pan' && !fold && !snake);
   for (const b of document.querySelectorAll('[data-style]')) b.classList.toggle('hidden', t === 'ocarina' && !['plain', 'carved'].includes(b.dataset.style));
   show(rows.sides, fold && !pocket() || !fold && pipe && ['twist', 'waves'].includes(p.style) || t === 'horn' && ['twist', 'waves'].includes(p.style)); show(rows.twist, fold && !pocket() || !fold && !snake && t !== 'pan' && t !== 'ocarina' && ['twist', 'waves'].includes(p.style));
@@ -575,7 +581,7 @@ function update() {
   timer = setTimeout(render, 60);
 }
 const HOWTO = {
-  all: ['Use a brim on tall pieces, 0.2 mm layers or finer, and solid walls: three or more. No supports, not even inside.', 'Clear any strings from the window and the windway. The edge the air meets has to be clean and sharp.'],
+  all: ['Use a brim on tall pieces, 0.2 mm layers or finer, and solid walls: three or more. Leave supports off: every ceiling inside is sloped so it prints without them.', 'Clear any strings from the window and the windway. The edge the air meets has to be clean and sharp.'],
   whistle: ['Blow gently into the top. Blow harder for the same notes an octave up.'],
   cross: ['Rest the mouth hole on your lower lip and blow across it, not into it. This one takes practice.'],
   side: ['Hold it sideways, put your lips round the raised mouth and blow straight in.'],
