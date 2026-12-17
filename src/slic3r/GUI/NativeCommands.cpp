@@ -2,7 +2,6 @@
 
 #include "calib_dlg.hpp"
 #include "Camera.hpp"
-#include "DailyTips.hpp"
 #include "GCodeViewer.hpp"
 #include "GLCanvas3D.hpp"
 #include "GUI.hpp"
@@ -605,14 +604,6 @@ std::vector<NativeCommand> build_command_catalog()
     });
     add("help_benchmark_3d_scene", L("Benchmark 3D Scene"), L("Help"), [](const std::string&) {
         run_scene_benchmark();
-        return AppActionRunResult{AppActionRunResult::Level::Success};
-    });
-    add_with_icon("help_tip_of_the_day", L("Show Tip of the Day"), L("Help"), "info", [](const std::string&) {
-        if (Plater* plater = wxGetApp().plater()) {
-            plater->get_dailytips()->open();
-            if (GLCanvas3D* canvas = plater->get_current_canvas3D())
-                canvas->set_as_dirty();
-        }
         return AppActionRunResult{AppActionRunResult::Level::Success};
     });
     add_with_icon("help_check_updates", L("Check for Updates"), L("Help"), "refresh", [](const std::string&) {

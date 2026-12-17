@@ -1108,14 +1108,6 @@ void GUI_App::post_init()
             this->mainframe->load_config(this->init_params->extra_config);
     }*/
 
-    // BBS: to be checked
-#if 1
-    // show "Did you know" notification
-    if (app_config->get("show_hints") == "true" && !is_gcode_viewer()) {
-        plater_->get_notification_manager()->push_hint_notification(false);
-    }
-#endif
-
     hms_query = new HMSQuery();
 
     m_show_gcode_window = app_config->get_bool("show_gcode_window");

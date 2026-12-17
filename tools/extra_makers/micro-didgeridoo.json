@@ -2,6 +2,7 @@
   "id": "micro-didgeridoo",
   "name": "Micro Didgeridoo",
   "page": "didgeridoo_maker.html",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "icon": true,
   "description": "A full-length didgeridoo folded small enough to print in one piece. Stand the pipe in a ring of legs, a brick, a zigzag wave or a wall, or lay it down as a coiled snake, with a rounded rim for your lips and a flared open end. Choose the drone note and the length is worked out for it. Set the bore, mouthpiece, open end and wall, give it rings, a twist or snake scales, and print both ends in a second filament. A preview shows the air path on its own. Every ceiling slopes, inside the pipe too, so it prints with no supports."
 }

@@ -8,6 +8,7 @@
 #include "slic3r/GUI/Plater.hpp"
 
 #include <boost/container_hash/hash.hpp>
+#include <boost/filesystem/path.hpp>
 #include <boost/functional/hash.hpp>
 
 #include "libslic3r/Utils.hpp"
@@ -1549,7 +1550,8 @@ bool GLToolbar::generate_icons_texture()
     for (GLToolbarItem* item : m_items) {
         const std::string& icon_filename = item->get_icon_filename();
         if (!icon_filename.empty())
-            filenames.push_back(path + icon_filename);
+            // A maker brings its own icon, given by its full path.
+            filenames.push_back(boost::filesystem::path(icon_filename).is_absolute() ? icon_filename : path + icon_filename);
     }
 
     std::vector<std::pair<int, bool>> states;

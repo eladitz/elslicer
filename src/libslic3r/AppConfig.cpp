@@ -522,10 +522,6 @@ void AppConfig::set_defaults()
         set_bool("show_build_edgets", false);
     }
 
-    if (get("show_daily_tips").empty()) {
-        set_bool("show_daily_tips", true);
-    }
-
     if (get("show_shared_profiles_notification").empty()) {
         set_bool("show_shared_profiles_notification", true);
     }

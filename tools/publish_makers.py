@@ -37,6 +37,9 @@ def package(m):
             files[ref] = path.read_bytes()
             if path.suffix in ('.html', '.css'):
                 todo.append(files[ref].decode('utf-8'))
+    if m.get('icon'):  # its button in the makers row, resources/images/maker_<id>.svg, so it needs no new Elslicer
+        for dark in ('', '_dark'):
+            files[f'icon{dark}.svg'] = (ROOT / 'resources' / 'images' / f"maker_{m['id']}{dark}.svg").read_bytes()
     manifest = {k: m[k] for k in ('id', 'name', 'description', 'version')}
     manifest.update(author=m.get('author', 'Elslicer'), api=API, entry='index.html', permissions=m.get('permissions', []))
     out = io.BytesIO()

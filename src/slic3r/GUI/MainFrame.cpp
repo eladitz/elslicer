@@ -127,7 +127,6 @@
 #include "SceneBenchmark.hpp"
 #include "ConfigWizard.hpp"
 #include "Widgets/WebView.hpp"
-#include "DailyTips.hpp"
 #include "FilamentMapDialog.hpp"
 
 #include "DeviceCore/DevManager.h"
@@ -2981,11 +2980,6 @@ wxMenu* MainFrame::generate_help_menu()
             [](wxCommandEvent&) { run_scene_benchmark(); });
 
     helpMenu->AppendSeparator();
-
-    append_menu_item(helpMenu, wxID_ANY, _L("Show Tip of the Day"), _L("Show Tip of the Day"), [](wxCommandEvent&) {
-        wxGetApp().plater()->get_dailytips()->open();
-        wxGetApp().plater()->get_current_canvas3D()->set_as_dirty();
-        });
 
     append_menu_item(helpMenu, wxID_ANY, _L("Buy Me a Coffee") + dots, _L("Elslicer is free and made by one person; support it on Ko-fi"),
         [](wxCommandEvent&) { open_donation_page(); });

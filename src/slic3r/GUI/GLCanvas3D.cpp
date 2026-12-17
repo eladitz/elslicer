@@ -110,7 +110,6 @@
 #include "I18N.hpp"
 #include "format.hpp"
 #include "NotificationManager.hpp"
-#include "DailyTips.hpp"
 #include "FilamentMapDialog.hpp"
 #include "Gizmos/GLGizmoUtils.hpp"
 
@@ -2160,8 +2159,6 @@ void GLCanvas3D::on_change_color_mode(bool is_dark, bool reinit) {
     wxGetApp().imgui()->on_change_color_mode(is_dark);
     // Notification
     wxGetApp().plater()->get_notification_manager()->on_change_color_mode(is_dark);
-    // DailyTips Window
-    wxGetApp().plater()->get_dailytips()->on_change_color_mode(is_dark);
     // Preview Slider
     IMSlider* m_layers_slider = get_gcode_viewer().get_layers_slider();
     IMSlider* m_moves_slider = get_gcode_viewer().get_moves_slider();
@@ -3120,7 +3117,6 @@ void GLCanvas3D::_render_frame(bool scene_dirty, bool only_init)
             bottom_margin = SLIDER_BOTTOM_MARGIN * scale_factor * GCODE_VIEWER_SLIDER_SCALE;
         }
         wxGetApp().plater()->get_notification_manager()->render_notifications(*this, get_overlay_window_width(), bottom_margin, right_margin);
-        wxGetApp().plater()->get_dailytips()->render();
     }
     m_frame_profiler.mark("notifications");
 
@@ -10906,7 +10902,8 @@ void GLCanvas3D::_toggle_makers_row()
     set_as_dirty();
 }
 
-// One button per installed maker, with the maker's own icon (maker_<id>.svg) or the generic one. The row is no
+// One button per installed maker, with the icon in its package (icon.svg, icon_dark.svg), else the app's
+// (maker_<id>.svg), else the generic one. The row is no
 // wider than the main toolbar: when the makers don't fit, arrows at both ends scroll through them a page at a time.
 void GLCanvas3D::_init_makers_toolbar()
 {
@@ -10955,8 +10952,10 @@ void GLCanvas3D::_init_makers_toolbar()
         add_arrow("arrow-left", -1);
     for (size_t i = m_makers_first; i < m_makers_first + shown; ++i) {
         const Makers::Maker &maker = makers[i];
-        std::string icon = "maker_" + maker.id + dark + ".svg";
-        if (!boost::filesystem::exists(images + icon))
+        std::string icon = (maker.dir / ("icon" + dark + ".svg")).string();
+        if (!boost::filesystem::exists(icon))
+            icon = "maker_" + maker.id + dark + ".svg";
+        if (!boost::filesystem::path(icon).is_absolute() && !boost::filesystem::exists(images + icon))
             icon = "maker_generic" + dark + ".svg";
         GLToolbarItem::Data item;
         item.name          = "maker_" + maker.id;

@@ -17,6 +17,8 @@ A `.elmaker` file is a zip holding `maker.json` and the page with everything it 
 - A package holds at most 400 files and 20 MB, and nothing in it may unpack outside its folder
   (`extract_archive_confined`). Makers must not load anything from the internet: `tools/publish_makers.py` refuses
   pages that do.
+- `icon.svg` and `icon_dark.svg` (40x40, both optional) are its button in the makers row. Without them the app uses its
+  own `maker_<id>.svg`, or a generic one. `publish_makers.py` packs them when the maker's JSON says `"icon": true`.
 
 ## Where makers live
 

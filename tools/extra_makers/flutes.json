@@ -2,6 +2,7 @@
   "id": "flutes",
   "name": "Flutes",
   "page": "flute_maker.html",
-  "version": "1.2.1",
+  "version": "1.2.2",
+  "icon": true,
   "description": "Flutes you can play, with the length and every finger hole worked out for the key and scale you choose: a normal whistle, a sideways flute, one blown at the side, a two-sided one with a tune on one side and a drone on the other, two pipes side by side, a snake folded flat, a pan flute with your name on it, a curved horn and an ocarina with its stand. Pocket flutes collapse into a six-sided case with caps and pull out to several times their length, one side or both, printed in one piece. Twisted, ribbed, bamboo, dragon scales or carved vines, rings in a second filament and a dragon's head for the end. Draws the fingering on the flute, prints with no supports, and corrects itself from what your tuner app hears."
 }
