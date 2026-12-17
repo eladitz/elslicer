@@ -282,45 +282,84 @@ function slide(notes, head, key, how = {}) {
   const box = pocket(), S = box ? K.POCKET : K.SLIDE, n = p.sections, f = hz(notes[0]), step = K.slideStep(p.slide, S), r0 = (box ? clamp(4 * (587 / f) ** 0.5, 3.6, 5.5) : clamp(4.8 * (587 / f) ** 0.75, 3.8, 8)) * p.wide / 100;
   const inside = k => r0 + (n - 1 - k) * step, mean = K.sidesArea(box ? S.faces : p.sides), seat = S.seat, rr = box ? inside(0) : inside(0) / Math.cos(PI / p.sides) + 0.1;
   const w = box ? Math.min(rr, 13) : Math.min(rr * 1.24, 14), H = box ? clamp(0.42 * rr, 3.8, 7) : clamp(0.5 * rr, 3.5, 6.5), reach = M.windowLength(box ? rr * mean : rr, w, H) * p.fix.open;
+  const free = K.headroom({rb: rr, w, H, head, key, ...how}, box);
   // The joints as parts of the length, the widest section's foot first; it holds the others, so it is the longest.
-  let parts = [], memo = 0, js = [];
+  let parts = [], memo = 0, js = [], clear = 3;
   const joints = L => parts.map(v => v * L);
   const r = (x, L) => { if (L !== memo) { memo = L; js = joints(L); } const k = js.findIndex(j => x < j), c = inside(k < 0 ? n - 1 : k) * mean; return k || box ? c : rr + (c - rr) * K.smooth((x - 10) / 14); };
   const thumb = $('thumb').checked ? notes.length - 2 : -1;
   let sizes = (notes.length >= 7 ? [1.05, 1.15, 0.8, 1, 1, 0.85, 0.8] : [1, 1, 1, 1, 0.8]).map(v => v * (box ? 0.43 : 0.52) * p.holes / 100), d = null;
   const plan = passes => { memo = 0; const was = d; return M.layout({r, mouth: reach}, notes.map(hz), i => ({r: clamp(sizes[i] * (was ? r(was.holes[i].x, was.length) : r0 * 1.3), 1.4, 5.2), t: S.wall, a: i === thumb ? PI : 0}), passes); };
-  // How far a design is from one that fingers fit, with no hole cutting into the edge of a joint: 0 is good.
-  const clash = (at, h) => Math.max(0, h.r + 1.6 - Math.abs(h.x - at)) + Math.max(0, h.r + 1 - Math.abs(h.x - at + seat));
+  // Where two sections lie over each other there can be no hole: how far into that a joint at x would put one, with
+  // room to spare, as a section can stop a little early or late.
+  const covers = (x, d, room) => d.holes.reduce((v, h) => v + Math.max(0, Math.min(h.x + h.r + room - x + seat, x - h.x + h.r + room)), 0);
+  // The joints for these holes: the shortest first section that can hold the others, then those as even as can be.
+  const settle = d => {
+    const L = d.length, N = Math.floor(L);
+    for (const room of [3, 2, 1, 0]) {
+      const ok = Array.from({length: N + 1}, (_, x) => covers(x, d, room) === 0 && (!box || d.holes.every(h => h.x > x + h.r + 1.5)) ), ok2 = Array.from({length: N + 1}, (_, x) => covers(x, d, room) === 0);
+      for (let first = Math.ceil(free + 2 * seat + 4); first < 0.75 * L; ++first) {
+        if (!ok[first]) continue;
+        const most = Math.floor(first - free - seat);
+        if (first + most * (n - 1) < L) continue;
+        // cost[x]: of the sections so far, the last one ending at x
+        let cost = new Map([[first, 0]]); const from = [];
+        for (let k = 1; k < n - 1; ++k) {
+          const next = new Map(), back = new Map();
+          for (const [x, c] of cost) for (let y = x + seat + 3; y <= Math.min(x + most, N - seat - 3); ++y) if (ok2[y]) { const v = c + (y - x) ** 2; if (!(next.get(y) <= v)) { next.set(y, v); back.set(y, x); } }
+          cost = next; from.push(back);
+        }
+        let end = -1, low = Infinity;
+        for (const [x, c] of cost) if (L - x <= most && L - x >= seat + 3 && c + (L - x) ** 2 < low) { low = c + (L - x) ** 2; end = x; }
+        if (end < 0) continue;
+        const out = [L, end]; for (let k = from.length - 1; k >= 0; --k) out.push(from[k].get(out[out.length - 1]));
+        clear = room; return out.reverse().map(x => x / L);
+      }
+    }
+    clear = -1; return null;
+  };
   const faults = d => {
     const j = joints(d.length), f = d.holes.filter(h => !h.a).sort((a, b) => a.x - b.x);
-    let v = 0;
-    for (const at of j.slice(0, -1)) for (const h of d.holes) v += 0.5 * clash(at, h);
+    let v = 3 * (3 - clear) + 0.15 * Math.max(0, j[0] - (d.length / n + seat + free));
+    for (const at of j.slice(0, -1)) v += 3 * covers(at, d, Math.max(0, clear - 0.5));
     for (let i = 1; i < f.length; ++i) { const g = f[i].x - f[i - 1].x; v += Math.max(0, f[i].r + f[i - 1].r + 5 - g) * 3 + (f.length === 6 && i === 3 ? 0 : Math.max(0, g - 46)); }
-    if (box) for (const h of d.holes) v += 2 * Math.max(0, j[0] + h.r + 1.5 - h.x);
-    for (let k = 1; k < n; ++k) v += 5 * Math.max(0, j[k] - j[k - 1] + seat + 1.5 - j[0]) + 5 * Math.max(0, seat + 2 - j[k] + j[k - 1]);
+    for (let k = 1; k < n; ++k) v += 5 * Math.max(0, j[k] - j[k - 1] + seat + free - j[0] - 0.5);
     return v;
   };
-  // Start even, then nudge one joint or one hole's size at a time and keep what helps.
-  const L0 = M.C / 2 / f - reach, s = (L0 - seat - 4) / n;
-  parts = Array.from({length: n}, (_, k) => k === n - 1 ? 1 : (s * (k + 1) + seat + 4) / L0);
-  d = plan(3); d = plan(3);
+  // Start even, then place the joints between the holes, and nudge one hole's size at a time and keep what helps.
+  const L0 = M.C / 2 / f - reach, s = (L0 - seat - free) / n, even = Array.from({length: n}, (_, k) => k === n - 1 ? 1 : (s * (k + 1) + seat + free) / L0);
+  parts = even;
+  // Moving a joint moves the notes, and so the holes: go round until the joints suit the holes they end up with.
+  const good = (d, room) => { const j = joints(d.length); return j.slice(0, -1).every(x => covers(x, d, room) === 0) && j.slice(1).every((x, k) => x - j[k] + seat + free <= j[0] + 0.6) && (!box || d.holes.every(h => h.x > j[0] + h.r + 1.5)); };
+  const fit = (turns = 4) => { for (let i = 0; i < turns; ++i) { d = plan(2); if (good(d, 2)) { clear = 3; return; } parts = settle(d) || parts; } d = plan(2); clear = [2, 1, 0].find(v => good(d, v)) ?? -1; };
+  d = plan(3); fit();
   let seed = 7, best = faults(d);
   const any = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let i = 0; i < 120 && best > 0.01; ++i) {
-    const was = [parts, sizes, d], k = Math.floor(any() * (n - 1 + sizes.length)), by = any() * 2 - 1;
-    if (k < n - 1) parts = parts.map((v, q) => q === k ? v + by * 14 / L0 : v); else sizes = sizes.map((v, q) => q === k - n + 1 ? clamp(v * (1 + 0.3 * by), 0.3, box ? 0.52 : 0.75) : v);
-    d = plan(2);
+  for (let i = 0; i < 40 && best > 1 && sizes.length && notes.length > 1; ++i) {
+    const was = [parts, sizes, d, clear], k = Math.floor(any() * (notes.length - 1)), by = any() * 2 - 1;
+    sizes = sizes.map((v, q) => q === k ? clamp(v * (1 + 0.3 * by), 0.3, box ? 0.52 : 0.75) : v);
+    fit();
     const now = faults(d);
-    if (now < best) best = now; else [parts, sizes, d] = was;
+    if (now < best) best = now; else [parts, sizes, d, clear] = was;
   }
   // The last word on the lengths, with the holes' sizes as they ended up.
-  const last = d.holes.map(h => h.r); memo = 0;
-  d = M.layout({r, mouth: reach}, notes.map(hz), i => ({r: last[i], t: S.wall, a: i === thumb ? PI : 0}), 6);
+  const last = d.holes.map(h => h.r), finish = () => { memo = 0; d = M.layout({r, mouth: reach}, notes.map(hz), i => ({r: last[i], t: S.wall, a: i === thumb ? PI : 0}), 4); memo = 0; };
+  finish();
+  // Near enough is not enough for a hole: settle again, with a hole a little bigger or smaller when that goes round in circles.
+  let kept = null;
+  for (let i = 0; i < 40 && sizes.length && notes.length > 1; ++i) {
+    const room = [3, 2, 1.5, 1].find(v => good(d, v)) ?? 0;
+    if (!kept || room > kept.room) kept = {room, parts, d};
+    if (kept.room >= (i < 12 ? 2 : 1)) break;
+    if (i % 4 === 3) { const k = Math.floor(any() * last.length); last[k] = clamp(last[k] * (0.82 + 0.3 * any()), 1.6, 5.2); finish(); }
+    const q = settle(d); if (q) { parts = q; finish(); }
+  }
+  if (kept) ({parts, d} = kept);
   memo = 0;
   const j = joints(d.length);
-  const short = Math.max(...j.slice(1).map((v, k) => v - j[k] + seat)) + 1 > j[0];
+  const short = Math.max(...j.slice(1).map((v, k) => v - j[k] + seat)) + free - 1 > j[0], hidden = j.slice(0, -1).some(x => covers(x, d, 1) > 0);
   const made = K.slider({r: r0, joints: j, w, H, head, key, holes: d.holes, sides: p.sides, twist: p.twist * PI / 180 / 100, gap: p.slide, joinGap: p.gap, nu: NU, pocket: box, ...how});
-  return {made, d, L: d.length, holes: d.holes, short, rr, j, cased: box && d.holes.some(h => h.x < j[0] + h.r), width: x => x < j[0] ? rr + (box ? S.shell : 3) : r(x, d.length) / mean + S.wall};
+  return {made, d, L: d.length, holes: d.holes, short, hidden, rr, j, cased: box && d.holes.some(h => h.x < j[0] + h.r), width: x => x < j[0] ? rr + (box ? S.shell : 3) : r(x, d.length) / mean + S.wall};
 }
 function folding() {
   const t = p.type, notes = tones(), problems = [], head = t === 'whistle' ? 'end' : 'side', two = t === 'two';
@@ -332,6 +371,7 @@ function folding() {
   let total = 0;
   sides.forEach((s, i) => {
     if (s.short) problems.push('The sections came out longer than the case can hold. Change the number of sections.');
+    if (s.hidden) problems.push('A finger hole falls where two sections lie over each other. Use fewer sections, a lower key or smaller holes.');
     if (s.cased) problems.push('A finger hole falls on the case. Use fewer sections or a lower key.');
     // In one piece the second side prints foot up, so its sections stand on the middle: on small feet, or on a soluble layer.
     const m = s.made, up = whole && i === 1, gap = p.one === 'soluble' ? 0.6 : -0.2;
@@ -514,8 +554,8 @@ function slider(parent, key, label, min, max, step) {
 const buttons = (box, attr, list, pick) => { for (const [v, name, sub] of list) {
   const b = document.createElement('button'); b.dataset[attr] = v; b.innerHTML = name + (sub ? `<small>${sub}</small>` : '');
   b.onclick = () => { pick(v); update(); }; $(box).appendChild(b); } };
-buttons('types', 'type', TYPES, v => { if (v === p.type) return; p.type = v; p.key = RANGE[v][2]; many(); p.drone = 'root'; p.scale = v === 'horn' ? 'penta' : v === 'pan' || v === 'ocarina' || v === 'whistle' || v === 'cross' ? 'major' : 'penta'; if (v === 'horn') p.style = 'carved'; else if (v === 'ocarina' || v === 'pan') p.style = 'plain'; else if (p.style === 'carved' || p.style === 'plain') p.style = 'twist'; });
-buttons('scales', 'scale', Object.entries(SCALES).map(([k, v]) => [k, v[0]]), v => { p.scale = v; });
+buttons('types', 'type', TYPES, v => { if (v === p.type) return; p.type = v; p.key = RANGE[v][2]; p.drone = 'root'; p.scale = v === 'horn' ? 'penta' : v === 'pan' || v === 'ocarina' || v === 'whistle' || v === 'cross' ? 'major' : 'penta'; if (v === 'horn') p.style = 'carved'; else if (v === 'ocarina' || v === 'pan') p.style = 'plain'; else if (p.style === 'carved' || p.style === 'plain') p.style = 'twist'; many(true); });
+buttons('scales', 'scale', Object.entries(SCALES).map(([k, v]) => [k, v[0]]), v => { p.scale = v; many(); });
 buttons('styles', 'style', LOOKS, v => { p.style = v; });
 const FILS = [['fBody', 'Flute'], ['fTrim', 'Rings and trim'], ['fSup', 'Soluble layer']];
 $('fils').innerHTML = FILS.map(([k, label]) => `<div class="fil" id="row-${k}"><span>${label}</span>` + [1, 2, 3, 4].map(n => `<button data-fil="${k}" data-n="${n}">${n}</button>`).join('') + '</div>').join('');
@@ -527,12 +567,12 @@ const rows = {sides: slider($('styleSliders'), 'sides', 'Sides or ribs', 3, 10, 
 for (const b of document.querySelectorAll('[data-a4]')) b.onclick = () => { p.a4 = +b.dataset.a4; update(); };
 for (const b of document.querySelectorAll('[data-drone]')) b.onclick = () => { p.drone = b.dataset.drone; update(); };
 for (const b of document.querySelectorAll('[data-one]')) b.onclick = () => { p.one = b.dataset.one; update(); };
-for (const b of document.querySelectorAll('[data-folding]')) b.onclick = () => { p.folding = b.dataset.folding; many(); update(); };
+for (const b of document.querySelectorAll('[data-folding]')) b.onclick = () => { p.folding = b.dataset.folding; many(true); update(); };
 for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { p.view = b.dataset.view; update(); };
-$('fold').onchange = () => { many(); update(); };
+$('fold').onchange = () => { many(true); update(); };
 for (const id of ['thumb', 'rings', 'dragon', 'stand']) $(id).onchange = update;
 $('words').oninput = update;
-$('key').onchange = () => { p.key = +$('key').value; update(); };
+$('key').onchange = () => { p.key = +$('key').value; many(); update(); };
 
 // The correction: how much longer or shorter the air in the mouth really is than worked out, as a factor.
 $('correct').onclick = () => {
@@ -551,7 +591,16 @@ $('correct').onclick = () => {
 $('uncorrect').onclick = () => { p.fix = {...p.fix, [family()]: 1}; $('fixTip').textContent = ''; update(); };
 
 // Fewer sections for a short flute, so its holes clear the case.
-const many = () => sliders.sections(pocket() ? (p.key >= 72 ? 5 : 7) : 4);
+// The most sections that leave every finger hole clear of the places where two lie over each other. lower: the key may
+// come down for it, when no number does.
+function many(lower) {
+  const most = pocket() ? (p.key >= 72 ? 5 : 7) : 4, fits = n => { p.sections = n; const s = slide(tones(), p.type === 'whistle' ? 'end' : 'side', false); return !s.hidden && !s.short && !s.cased; };
+  sliders.sections(most);
+  if (!folds()) return;
+  const key = p.key;
+  for (; p.key > key - (lower === true ? 8 : 1) && p.key >= RANGE[p.type][0]; --p.key) for (let n = most; n >= 3; --n) if (fits(n)) { sliders.sections(n); return; }
+  p.key = key; sliders.sections(3);
+}
 const viewer = new SharpViewer($('canvas'));
 viewer.pitch = 0.75; viewer.yaw = -PI / 2 + 0.25;
 let timer = 0, shownAs = '';
@@ -562,6 +611,7 @@ function update() {
   if (t === 'pair' && p.drone === 'fifth' || t !== 'snake' && p.drone === 'none') p.drone = 'root';
   const snake = t === 'snake', one = fold && pocket() && t === 'two';
   p.key = clamp(p.key, lo, hi);
+  if (fold && !pocket() && p.sides < 4) sliders.sides(4);
   $('key').innerHTML = Array.from({length: hi - lo + 1}, (_, i) => `<option value="${hi - i}">${noteName(hi - i)} is the lowest note, ${f1(hz(hi - i))} Hz</option>`).join('');
   $('key').value = p.key;
   on('type', t); on('scale', p.scale); on('a4', p.a4); on('drone', p.drone); on('style', p.style); on('folding', p.folding); if (p.view === 'folded' && !fold) p.view = 'built'; on('view', p.view);
