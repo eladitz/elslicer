@@ -29,13 +29,6 @@
   .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
   #canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #101114; }
   #facts { font-size: 13px; color: var(--muted); }
-  /* On a phone the preview stays at the top while the controls scroll under it. */
-  @media (max-width: 700px) {
-    body { display: flex; flex-direction: column; gap: 10px; height: auto; min-height: 100vh; }
-    .side { overflow: visible; padding-right: 0; }
-    .view { display: contents; }
-    #canvas { order: -1; position: sticky; top: 0; z-index: 5; flex: none; height: 44vh; }
-  }
 </style>
 </head>
 <body>
@@ -62,6 +55,7 @@
   <div class="grid" id="layouts">
     <button data-layout="classic">Classic<small>circle and words</small></button>
     <button data-layout="full">Full sky<small>edge to edge</small></button>
+    <button data-layout="arch" title="A card with a round top, the sky filling the arch">Arch<small>round top</small></button>
     <button data-layout="coaster">Round<small>coaster</small></button>
   </div>
   <div id="sizeSliders" style="margin-top:6px"></div>
@@ -255,11 +249,18 @@ function detailLine(pl) {
   const phase = p.show !== 'stars' && $('phaseWords').checked ? moonAt(pl, moment(pl.zone)).name : '';
   return [pl.name, `${d} ${MONTHS[mo - 1]} ${y}`, $('time').value, phase].filter(Boolean).join('  ·  ').toUpperCase();
 }
-const size = () => p.layout === 'coaster' ? [p.diameter, p.diameter] : [p.width, p.height];
+// An arch is at least a little taller than the half circle on top of it, so there is room for the words.
+const size = () => p.layout === 'coaster' ? [p.diameter, p.diameter] : [p.width, p.layout === 'arch' ? Math.max(p.height, Math.ceil(0.9 * p.width)) : p.height];
+// The sky goes to the edges of the card, rather than being a circle on it.
+const fullSky = () => p.layout === 'full' || p.layout === 'arch';
 function outline(g, k, inset) {
   const [w, h] = size();
   g.beginPath();
   if (p.layout === 'coaster') g.arc(w / 2 * k, h / 2 * k, (w / 2 - inset) * k, 0, 2 * Math.PI);
+  else if (p.layout === 'arch') {
+    const top = (w / 2 - inset) * k, low = Math.max(0.5, p.corner - inset) * k;
+    g.roundRect(inset * k, inset * k, (w - 2 * inset) * k, (h - 2 * inset) * k, [top, top, low, low]);
+  }
   else g.roundRect(inset * k, inset * k, (w - 2 * inset) * k, (h - 2 * inset) * k, Math.max(0.5, p.corner - inset) * k);
 }
 function fitText(g, text, font, sizeMm, maxW, k) {
@@ -319,7 +320,7 @@ function drawMoon(g, k, x, y, r, moon, south, dark, lw) {
 
 // Where the moon goes when the card shows both: in the sky, or as circles of its own next to it. A round coaster has
 // no room beside its sky, and a full sky only room over its corner.
-const PLACES = {classic: ['sky', 'overlap', 'beside', 'below', 'arc'], full: ['sky', 'overlap'], coaster: ['sky']};
+const PLACES = {classic: ['sky', 'overlap', 'beside', 'below', 'arc'], full: ['sky', 'overlap'], arch: ['sky', 'overlap'], coaster: ['sky']};
 const moonPlace = () => p.show === 'both' && PLACES[p.layout].includes(p.moonPlace) ? p.moonPlace : 'sky';
 const SYNODIC = 29.530589;
 // The moon circles round a round sky of radius 1 at (0, 0): {x, y, r, moon}, in units of the sky's radius.
@@ -351,7 +352,7 @@ const signPlace = () => p.show === 'moon' ? 'circle' : p.zodiacPlace;
 function signSide() {
   const where = moonPlace(), other = p.moonSide === 'left' ? 'right' : 'left';
   if (where === 'below' && p.zodiacSide === 'centre') return 'left';
-  if (where === 'overlap' && (p.zodiacSide === p.moonSide || p.layout === 'full')) return other;
+  if (where === 'overlap' && (p.zodiacSide === p.moonSide || fullSky())) return other;
   return p.zodiacSide;
 }
 // The sign's circle on a round sky of radius 1 at (0, 0), its centre on the sky's edge, or inside it on a coaster.
@@ -464,7 +465,14 @@ function drawDesign(g, k, sky, pl, zg) {
       // The sign's circle sits on the sky's bottom edge, so the sky stops half of it above the words.
       const zr = signIn === 'circle' ? p.zodiacPart / 100 * Math.min(x1 - x0, below - y0) / 2 : 0, y1 = below - zr;
       cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; R = Math.hypot(x1 - x0, y1 - y0) / 2;
-      clip = gg => { gg.beginPath(); gg.roundRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, Math.max(0.5, p.corner - x0) * k); };
+      // Under an arch: the arch's own curve, cut straight where the sky ends, even above the half circle's middle.
+      const ar = (x1 - x0) / 2, low = y1 - (y0 + ar), a0 = low < 0 ? Math.asin(low / ar) : 0;
+      if (p.layout === 'arch') clip = gg => {
+        gg.beginPath(); gg.arc(cx * k, (y0 + ar) * k, ar * k, Math.PI - a0, 2 * Math.PI + a0);
+        if (low > 0) { gg.lineTo(x1 * k, y1 * k); gg.lineTo(x0 * k, y1 * k); }
+        gg.closePath();
+      };
+      else clip = gg => { gg.beginPath(); gg.roundRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, Math.max(0.5, p.corner - x0) * k); };
       if (zr) { const s = signSide(); signAt = {x: s === 'centre' ? cx : s === 'left' ? x0 + 1.2 * zr : x1 - 1.2 * zr, y: y1, r: zr}; }
       if (moonPlace() === 'overlap') {
         // Over the sky's bottom corner, inside the card.
@@ -484,12 +492,12 @@ function drawDesign(g, k, sky, pl, zg) {
   clip(g); g.clip();
   const dark = p.sky === 'dark';
   if (dark) { clip(g); g.fill(); g.globalCompositeOperation = 'destination-out'; }
-  else if (p.layout !== 'full') { g.lineWidth = lw * k; g.stroke(); }
+  else if (!fullSky() || p.layout === 'arch') { g.lineWidth = lw * k; g.stroke(); }
   const X = q => (cx + q[0] * R) * k, Y = q => (cy + q[1] * R) * k;
   const moon = moonAt(pl, moment(pl.zone)), south = pl.lat < 0;
   if (p.show === 'moon') {
     // The moon fills the sky, in its phase.
-    const room = p.layout === 'full' ? Math.min(w / 2 - frameGap - 2.5, cy - frameGap - 2.5) : R;
+    const room = fullSky() ? Math.min(w / 2 - frameGap - 2.5, cy - frameGap - 2.5) : R;
     drawMoon(g, k, cx, cy, room * 0.82, moon, south, dark, lw);
     g.restore();
     if (signAt) drawSignCircle(g, zg, k, signAt, zodiac, dark, lw);
@@ -538,9 +546,14 @@ function drawDesign(g, k, sky, pl, zg) {
     const mr = R * 0.07 * p.moonSize / 100, at = moon.alt > 0 ? [moon.x, moon.y] : [0.55, -0.55];
     // Keep the whole moon inside the sky: near the horizon it would be cut by the edge of the card or the circle.
     const keep = (mr + 2 * lw) / R;
-    if (p.layout === 'full') {
+    if (fullSky()) {
       const hx = (w / 2 - frameGap - 2.5) / R - keep, hy = (cy - frameGap - 2.5) / R - keep;
       at[0] = Math.max(-hx, Math.min(hx, at[0])); at[1] = Math.max(-hy, Math.min(hy, at[1]));
+      if (p.layout === 'arch') {
+        // In the round top, no farther from the arch's middle than fits.
+        const ar = (w / 2 - frameGap - 2.5) / R, ay = (frameGap + 2.5 - cy) / R + ar, d = Math.hypot(at[0], at[1] - ay), most = ar - keep;
+        if (at[1] < ay && d > most) { at[0] *= most / d; at[1] = ay + (at[1] - ay) * most / d; }
+      }
     } else { const d = Math.hypot(at[0], at[1]), most = 1 - keep; if (d > most) { at[0] *= most / d; at[1] *= most / d; } }
     zg.save(); zg.globalCompositeOperation = 'destination-out'; zg.beginPath(); zg.arc(X(at), Y(at), (mr + 1.2 * lw) * k, 0, 2 * Math.PI); zg.fill(); zg.restore();
     if (dark) {
@@ -568,7 +581,9 @@ function drawDesign(g, k, sky, pl, zg) {
         g.font = `600 ${p.smallSize * 0.8 * k}px "${p.bodyFont}"`; g.textAlign = 'center'; g.textBaseline = 'middle';
     // Round skies: outside the circle on a card, inside it on a coaster (the words go round outside). Full: inside the edge.
     const fs = p.smallSize * 0.8, ins = p.layout !== 'classic';
-    const hx = p.layout === 'full' ? (w / 2 - frameGap - 2.5) : R, hy = p.layout === 'full' ? (cy - frameGap - 2.5) : R;
+    const gap = frameGap + 2.5, hy = fullSky() ? cy - gap : R;
+    let hx = fullSky() ? w / 2 - gap : R;
+    if (p.layout === 'arch' && cy < w / 2) hx = Math.sqrt(Math.max(0, hx * hx - (w / 2 - cy) ** 2)); // the arch is narrower up there
     const off = ins ? -fs * 0.9 : fs * 0.9;
     g.globalCompositeOperation = dark && ins ? 'destination-out' : 'source-over';
     for (const [c, dx, dy] of [['N', 0, -1], ['S', 0, 1], ['E', -1, 0], ['W', 1, 0]]) {
@@ -587,6 +602,13 @@ function cardSheet(z0, z1) {
   const [w, h] = size(), segs = 720, a2 = w / 2, b2 = h / 2;
   const edge = a => {
     if (p.layout === 'coaster') return a2;
+    if (p.layout === 'arch') {
+      // The half circle, whose middle is q above the card's (below it on a wide card), or the sides under it.
+      const q = b2 - a2, up = -Math.sin(a), side = Math.abs(Math.cos(a)), inside = a2 * a2 - q * q * side * side;
+      const r = inside < 0 ? -1 : q * up + Math.sqrt(inside);
+      if (r > 0 && r * up >= q) return r;
+      if (up > 0) return a2 / side;
+    }
     const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
     let r = Math.min(c > 1e-9 ? a2 / c : Infinity, s > 1e-9 ? b2 / s : Infinity);
     const kk = Math.min(p.corner, a2, b2), qx = a2 - kk, qy = b2 - kk;

@@ -48,7 +48,7 @@ Each maker sits in the **Make** menu, and under Add Models when you right-click 
 - **Origami:** thirteen animals, a mask, or your own model, unfolded into flat sheets with grooved, numbered folds.
 - **Folding boxes:** trays, lidded boxes and mailers that lock shut without glue.
 - **Lace masks:** carnival masks in lace, filigree or net, printed flat and thin.
-- **Star maps:** the real sky over any place and night, as a card, a full-sky print or a coaster, with a zodiac sign and a leaning stand or easel.
+- **Star maps:** the real sky over any place and night, as a card, a full-sky print, an arch or a coaster, with a zodiac sign and a leaning stand or easel.
 - **Picture frames, lampshades, lithophanes, boxes, TPU bags and ink stamps.**
 - **Block figures:** a poseable figure in snap-together pieces, at brick scale or bigger for display.
 - **Mirror birds:** half a bird with a flat side; on a mirror the reflection makes the other half. Eight birds, with the wings in any position.
