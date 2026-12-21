@@ -34,7 +34,7 @@
 <body>
 <div class="side">
   <h1>Star Map</h1>
-  <p class="sub">The real sky over a place at a moment you choose, as a two-colour keepsake card.</p>
+  <p class="sub">The real sky over a place at a moment you choose, as a keepsake card, with a zodiac sign if you like.</p>
 
   <h3>The moment</h3>
   <div class="field"><label for="city">Place</label><select id="city"></select></div>
@@ -99,6 +99,21 @@
   <label class="check"><input type="checkbox" id="sparkle" checked> Bright stars as four-point sparkles</label>
   <div id="skySliders"></div>
 
+  <h3>Zodiac sign</h3>
+  <div class="grid" id="signs"></div>
+  <div id="zodiacBox">
+    <div class="seg" id="zodiacPlaceSeg">
+      <button data-zplace="circle" title="The sign's constellation, large, in a circle over the bottom edge of the sky">Its own circle</button>
+      <button data-zplace="sky" title="The sign's constellation picked out where it was in the sky">In the sky</button>
+    </div>
+    <div id="zodiacCircleBox">
+      <div class="seg"><button data-zside="left">Left</button><button data-zside="centre">Centre</button><button data-zside="right">Right</button></div>
+      <div id="zodiacSliders"></div>
+      <label class="check"><input type="checkbox" id="zodiacName" checked> The sign's name in the circle</label>
+    </div>
+    <label class="check"><input type="checkbox" id="zodiacOwn" checked> A colour of its own, as a third filament</label>
+  </div>
+
   <h3>Frame</h3>
   <div class="seg">
     <button data-frame="none">None</button>
@@ -108,11 +123,21 @@
 
   <h3>Printing</h3>
   <div id="printSliders"></div>
-  <label class="check"><input type="checkbox" id="stand" checked> A desk stand with a slot it stands in</label>
   <div class="colours"><span>Preview colours</span>
     <label>Card <input type="color" id="cardColour" value="#f2efe8"></label>
     <label>Design <input type="color" id="inkColour" value="#2b2d33"></label>
+    <label id="zodiacColourBox">Sign <input type="color" id="zodiacColour" value="#d9a520"></label>
   </div>
+
+  <h3>Stand</h3>
+  <div class="grid">
+    <button data-stand="none">None<small>lies or hangs</small></button>
+    <button data-stand="block" title="A low block with an upright slot">Upright<small>block</small></button>
+    <button data-stand="lean" title="A block with a tilted slot and a wedge behind it">Leaning<small>block</small></button>
+    <button data-stand="feet" title="Two narrow feet with tilted slots, one near each side; the least plastic">Leaning<small>two feet</small></button>
+    <button data-stand="easel" title="A tall back with a leg behind and a low ledge, so nearly all of the card shows; prints on its side">Easel<small>low ledge</small></button>
+  </div>
+  <div id="standSliders"></div>
 
   <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
   <div class="footer">
@@ -138,6 +163,7 @@ const BODY_FONTS = ['Avenir Next', 'Futura', 'Helvetica Neue', 'Gill Sans', 'Opt
                     'Baskerville', 'American Typewriter', 'Menlo'];
 const p = {layout: 'classic', width: 100, height: 140, diameter: 100, corner: 4, titleSize: 10, smallSize: 4,
            sky: 'dark', show: 'stars', moonSize: 100, moonPlace: 'sky', moonSide: 'right', moonPart: 40, limit: 5.3, starSize: 100, lineWidth: 0.5, frame: 'single',
+           zodiac: 'none', zodiacPlace: 'circle', zodiacSide: 'centre', zodiacPart: 36, stand: 'block', lean: 15,
            base: 2, raise: 0.6, res: 0.2, titleFont: 'Snell Roundhand', bodyFont: 'Avenir Next'};
 
 const sliders = {};
@@ -163,6 +189,8 @@ const moonPartRow = slider($('moonSliders'), 'moonPart', 'Moon, % of the sky', 2
 slider($('skySliders'), 'limit', 'Faintest star', 3.5, 6, 0.1);
 slider($('skySliders'), 'starSize', 'Star size %', 50, 200, 5);
 slider($('skySliders'), 'lineWidth', 'Line mm', 0.4, 1.2, 0.05);
+slider($('zodiacSliders'), 'zodiacPart', 'Circle, % of the sky', 25, 60, 1);
+const leanRow = slider($('standSliders'), 'lean', 'Leans back °', 5, 30, 1);
 slider($('printSliders'), 'base', 'Card mm', 1.2, 5, 0.1);
 slider($('printSliders'), 'raise', 'Design mm', 0.2, 1.6, 0.05);
 slider($('printSliders'), 'res', 'Detail mm', 0.1, 0.3, 0.01);
@@ -182,9 +210,24 @@ $('titleFont').onchange = () => { p.titleFont = $('titleFont').value; update(); 
 $('bodyFont').onchange = () => { p.bodyFont = $('bodyFont').value; update(); };
 for (const id of ['city', 'zone', 'date', 'time']) $(id).onchange = update;
 for (const id of ['placeName', 'lat', 'lon', 'title', 'subtitle', 'details']) $(id).oninput = update;
-for (const id of ['figures', 'grid', 'sparkle', 'stand', 'cardColour', 'inkColour', 'seas', 'phaseWords']) $(id).oninput = update;
+for (const id of ['figures', 'grid', 'sparkle', 'cardColour', 'inkColour', 'zodiacName', 'zodiacOwn', 'zodiacColour', 'seas', 'phaseWords']) $(id).oninput = update;
+// The signs: the first day of each (month, day), and its constellation's runs in SKY.lines.
+const SIGNS = [['Aries', 3, 21, [14]], ['Taurus', 4, 20, [129, 130, 131]], ['Gemini', 5, 21, [61, 62]], ['Cancer', 6, 21, [21, 22]],
+  ['Leo', 7, 23, [76, 77]], ['Virgo', 8, 23, [145, 146, 147]], ['Libra', 9, 23, [81, 82]], ['Scorpio', 10, 23, [122, 123]],
+  ['Sagittarius', 11, 22, [118, 119, 120, 121]], ['Capricorn', 12, 22, [28]], ['Aquarius', 1, 20, [7, 8, 9, 10, 11]], ['Pisces', 2, 19, [109, 110]]]
+  .map(([name, month, day, lines]) => ({name, month, day, lines}));
+{
+  const short = (m, d) => `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`;
+  const add = (id, name, small) => { const b = document.createElement('button'); b.dataset.zodiac = id; b.innerHTML = `${name}<small>${small}</small>`; $('signs').appendChild(b); };
+  add('none', 'None', 'only the sky'); add('date', 'By the date', 'worked out');
+  SIGNS.forEach((s, n) => {
+    const next = SIGNS[(n + 1) % 12], last = new Date(Date.UTC(2001, next.month - 1, next.day - 1));
+    add(s.name, s.name, `${short(s.month, s.day)} – ${short(last.getUTCMonth() + 1, last.getUTCDate())}`);
+  });
+}
 const choose = (attr, key) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.onclick = () => { p[key] = b.dataset[attr]; update(); }; };
 choose('layout', 'layout'); choose('sky', 'sky'); choose('frame', 'frame'); choose('show', 'show'); choose('place', 'moonPlace'); choose('side', 'moonSide');
+choose('zodiac', 'zodiac'); choose('zplace', 'zodiacPlace'); choose('zside', 'zodiacSide'); choose('stand', 'stand');
 function sync() { for (const [k, set] of Object.entries(sliders)) set(p[k]); $('titleFont').value = p.titleFont; $('bodyFont').value = p.bodyFont; }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -288,7 +331,88 @@ function moonCircles(pl, t) {
   return rs.map((r, n) => ({x: rho * Math.cos(at[n]), y: rho * Math.sin(at[n]), r, moon: n === 3 ? now : moonAt(pl, t + (n - 3) * SYNODIC / 8 * 86400000)}));
 }
 
-function drawDesign(g, k, sky, pl) {
+// The sign to show, or null.
+function sign() {
+  if (p.zodiac !== 'date') return SIGNS.find(s => s.name === p.zodiac) || null;
+  const [, m, d] = ($('date').value || '2000-01-01').split('-').map(Number);
+  const s = SIGNS.find(q => q.month === m);
+  return d >= s.day ? s : SIGNS[(SIGNS.indexOf(s) + 11) % 12];
+}
+// A sky filled by the moon has no constellations to pick out, so the sign gets its circle there.
+const signPlace = () => p.show === 'moon' ? 'circle' : p.zodiacPlace;
+// Left, centre or right, moved clear of a moon that hangs in the same place.
+function signSide() {
+  const where = moonPlace(), other = p.moonSide === 'left' ? 'right' : 'left';
+  if (where === 'below' && p.zodiacSide === 'centre') return 'left';
+  if (where === 'overlap' && (p.zodiacSide === p.moonSide || p.layout === 'full')) return other;
+  return p.zodiacSide;
+}
+// The sign's circle on a round sky of radius 1 at (0, 0), its centre on the sky's edge, or inside it on a coaster.
+function signCircle() {
+  const r = p.zodiacPart / 100, d = p.layout === 'coaster' ? 0.96 - r : 1, side = signSide(), a = 40 * D2R;
+  return side === 'centre' ? {x: 0, y: d, r} : {x: (side === 'left' ? -1 : 1) * d * Math.cos(a), y: d * Math.sin(a), r};
+}
+// The sign's constellation on its own, north up and east on the left as in the sky: runs of [x, y, magnitude], the
+// middle of it at (0, 0) and its farthest star 1 away.
+function signFigure(s) {
+  const runs = s.lines.map(n => { const l = SKY.lines[n], out = []; for (let k = 0; k < l.length; k += 2) out.push([l[k] * D2R, l[k + 1] * D2R]); return out; });
+  const vec = ([a, d]) => [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)];
+  const sum = [0, 0, 0]; for (const q of runs.flat()) vec(q).forEach((v, n) => { sum[n] += v; });
+  const a0 = Math.atan2(sum[1], sum[0]), d0 = Math.atan2(sum[2], Math.hypot(sum[0], sum[1]));
+  const flat = runs.map(run => run.map(([a, d]) => {
+    const c = 2 / (1 + Math.sin(d0) * Math.sin(d) + Math.cos(d0) * Math.cos(d) * Math.cos(a - a0));
+    let mag = 5;
+    for (let k = 0; k < SKY.stars.length; k += 3)
+      if (Math.abs(SKY.stars[k + 1] - d / D2R) < 0.1 && Math.abs(((SKY.stars[k] - a / D2R + 540) % 360 + 360) % 360 - 180) * Math.cos(d) < 0.1) { mag = SKY.stars[k + 2]; break; }
+    return [-c * Math.cos(d) * Math.sin(a - a0), -c * (Math.cos(d0) * Math.sin(d) - Math.sin(d0) * Math.cos(d) * Math.cos(a - a0)), mag];
+  }));
+  const all = flat.flat(), mid = n => (Math.min(...all.map(q => q[n])) + Math.max(...all.map(q => q[n]))) / 2, mx = mid(0), my = mid(1);
+  const far = Math.max(...all.map(q => Math.hypot(q[0] - mx, q[1] - my)));
+  return flat.map(run => run.map(q => [(q[0] - mx) / far, (q[1] - my) / far, q[2]]));
+}
+function starShape(g, x, y, r, sparkle) {
+  if (sparkle) {
+    g.beginPath();
+    for (let n = 0; n < 8; ++n) { const a = n * Math.PI / 4 - Math.PI / 2, q = n % 2 ? r * 0.75 : r * 2.4; g.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)); }
+    g.closePath(); g.fill();
+  }
+  g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+}
+// Draws the sign's lines and stars with draw(canvas). With a colour of its own they are cut out of the design and drawn
+// on zg, which becomes a third part filling the cut; otherwise they show in the card's colour on a dark sky.
+function inkSign(g, zg, dark, draw) {
+  const own = $('zodiacOwn').checked;
+  g.save(); g.globalCompositeOperation = own || dark ? 'destination-out' : 'source-over'; draw(g); g.restore();
+  if (own) { zg.save(); zg.fillStyle = zg.strokeStyle = '#000'; zg.lineCap = zg.lineJoin = 'round'; draw(zg); zg.restore(); }
+}
+function drawSignCircle(g, zg, k, c, s, dark, lw) {
+  g.save();
+  g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c.x * k, c.y * k, (c.r + 2 * lw) * k, 0, 2 * Math.PI); g.fill();
+  g.globalCompositeOperation = 'source-over'; g.beginPath(); g.arc(c.x * k, c.y * k, c.r * k, 0, 2 * Math.PI);
+  if (dark) g.fill(); else { g.lineWidth = lw * k; g.stroke(); }
+  const named = $('zodiacName').checked;
+  if (named) {
+    // Along the bottom of the circle, as big as the small words where that fits.
+    const text = s.name.toUpperCase(), fs = Math.min(p.smallSize, 0.24 * c.r);
+    g.globalCompositeOperation = dark ? 'destination-out' : 'source-over';
+    g.font = `600 ${fs * k}px "${p.bodyFont}"`;
+    arcText(g, text, c.x * k, c.y * k, (c.r - 0.85 * fs) * k, fs * k, true, 0.12 * fs * k);
+  }
+  g.restore();
+  const runs = signFigure(s), size = c.r * (named ? 0.62 : 0.76), y0 = c.y - (named ? 0.1 * c.r : 0), line = Math.max(1.2 * lw, 0.028 * c.r, 0.6);
+  const bright = Math.min(...runs.flat().map(q => q[2]));
+  inkSign(g, zg, dark, gg => {
+    gg.lineWidth = line * k;
+    for (const run of runs) {
+      gg.beginPath(); run.forEach((q, n) => gg[n ? 'lineTo' : 'moveTo']((c.x + q[0] * size) * k, (y0 + q[1] * size) * k)); gg.stroke();
+      for (const q of run) starShape(gg, (c.x + q[0] * size) * k, (y0 + q[1] * size) * k, line * (0.8 + 0.18 * Math.max(0, 5 - q[2])) * k, $('sparkle').checked && q[2] === bright);
+    }
+  });
+}
+
+function drawDesign(g, k, sky, pl, zg) {
+  const zodiac = sign(), signIn = zodiac ? signPlace() : '';
+  let signAt = null;
   const [w, h] = size(), lw = p.lineWidth, frameGap = p.frame === 'none' ? 0 : p.frame === 'single' ? 3 : 4.5;
   g.fillStyle = g.strokeStyle = '#000';
   g.lineCap = g.lineJoin = 'round';
@@ -318,18 +442,23 @@ function drawDesign(g, k, sky, pl) {
       // The sky and any moon circles beside it, as big as fits, centred across and a little high.
       const around = moonCircles(pl, moment(pl.zone));
       let bx0 = -1, bx1 = 1, by0 = -1, by1 = 1;
-      for (const c of around) { bx0 = Math.min(bx0, c.x - c.r); bx1 = Math.max(bx1, c.x + c.r); by0 = Math.min(by0, c.y - c.r); by1 = Math.max(by1, c.y + c.r); }
+      const zc = signIn === 'circle' ? signCircle() : null;
+      for (const c of zc ? [...around, zc] : around) { bx0 = Math.min(bx0, c.x - c.r); bx1 = Math.max(bx1, c.x + c.r); by0 = Math.min(by0, c.y - c.r); by1 = Math.max(by1, c.y + c.r); }
       const aw = w - 2 * m, ah = h - 2 * m - textH;
       R = Math.min(aw / (bx1 - bx0), ah / (by1 - by0));
       cx = m + (aw - R * (bx1 - bx0)) / 2 - bx0 * R;
       cy = m + Math.max(0, (ah - R * (by1 - by0)) / 3) - by0 * R;
       apart = around.map(c => ({x: cx + c.x * R, y: cy + c.y * R, r: c.r * R, moon: c.moon}));
+      if (zc) signAt = {x: cx + zc.x * R, y: cy + zc.y * R, r: zc.r * R};
       skyBottom = cy + by1 * R;
       clip = gg => { gg.beginPath(); gg.arc(cx * k, cy * k, R * k, 0, 2 * Math.PI); };
     } else {
-      const x0 = frameGap + 2.5, y0 = frameGap + 2.5, x1 = w - x0, y1 = h - frameGap - 2.5 - textH;
+      const x0 = frameGap + 2.5, y0 = frameGap + 2.5, x1 = w - x0, below = h - frameGap - 2.5 - textH;
+      // The sign's circle sits on the sky's bottom edge, so the sky stops half of it above the words.
+      const zr = signIn === 'circle' ? p.zodiacPart / 100 * Math.min(x1 - x0, below - y0) / 2 : 0, y1 = below - zr;
       cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; R = Math.hypot(x1 - x0, y1 - y0) / 2;
       clip = gg => { gg.beginPath(); gg.roundRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, Math.max(0.5, p.corner - x0) * k); };
+      if (zr) { const s = signSide(); signAt = {x: s === 'centre' ? cx : s === 'left' ? x0 + 1.2 * zr : x1 - 1.2 * zr, y: y1, r: zr}; }
       if (moonPlace() === 'overlap') {
         // Over the sky's bottom corner, inside the card.
         const mr = p.moonPart / 100 * Math.min(x1 - x0, y1 - y0) / 2, s = p.moonSide === 'left' ? -1 : 1;
@@ -342,6 +471,7 @@ function drawDesign(g, k, sky, pl) {
     if (sub) { const s = fitText(g, sub.split('').join(' '), body, p.smallSize, maxW, k); y += s * 1.6; g.fillText(sub.split('').join(' '), w / 2 * k, y * k); }
     if (det) { const s = fitText(g, det, body, p.smallSize * 0.85, maxW, k); y += s * 1.8; g.fillText(det, w / 2 * k, y * k); }
   }
+  if (signIn === 'circle' && p.layout === 'coaster') { const c = signCircle(); signAt = {x: cx + c.x * R, y: cy + c.y * R, r: c.r * R}; }
   // The sky: a filled circle with the stars cut out, or the stars alone.
   g.save();
   clip(g); g.clip();
@@ -355,7 +485,8 @@ function drawDesign(g, k, sky, pl) {
     const room = p.layout === 'full' ? Math.min(w / 2 - frameGap - 2.5, cy - frameGap - 2.5) : R;
     drawMoon(g, k, cx, cy, room * 0.82, moon, south, dark, lw);
     g.restore();
-    return {cx, cy, R, moon};
+    if (signAt) drawSignCircle(g, zg, k, signAt, zodiac, dark, lw);
+    return {cx, cy, R, moon, zodiac, signAt, apart, up: 1};
   }
   if ($('grid').checked) {
     g.lineWidth = lw * 0.8 * k; g.setLineDash([lw * 3 * k, lw * 3 * k]);
@@ -381,15 +512,30 @@ function drawDesign(g, k, sky, pl) {
     }
     g.beginPath(); g.arc(px, py, r * k, 0, 2 * Math.PI); g.fill();
   }
+  // The sign where it was: its lines heavier than the rest. up is how much of it was above the horizon.
+  let up = 1;
+  if (signIn === 'sky') {
+    const runs = zodiac.lines.map(n => sky.lines[n]), all = runs.flat();
+    up = all.filter(q => q[2] > 0).length / all.length;
+    if (up > 0) inkSign(g, zg, dark, gg => {
+      if (gg !== g) { clip(gg); gg.clip(); }
+      gg.lineWidth = 2 * lw * k;
+      for (const run of runs) {
+        gg.beginPath(); run.forEach((q, n) => gg[n ? 'lineTo' : 'moveTo'](X(q), Y(q))); gg.stroke();
+        for (const q of run) starShape(gg, X(q), Y(q), 1.7 * lw * k, false);
+      }
+    });
+  }
   // Both: the moon where it was, if it was up; if not, at the top right of the sky, and the facts say so.
   if (p.show === 'both' && moonPlace() === 'sky') {
-    const up = moon.alt > 0, mr = R * 0.07 * p.moonSize / 100, at = up ? [moon.x, moon.y] : [0.55, -0.55];
+    const mr = R * 0.07 * p.moonSize / 100, at = moon.alt > 0 ? [moon.x, moon.y] : [0.55, -0.55];
     // Keep the whole moon inside the sky: near the horizon it would be cut by the edge of the card or the circle.
     const keep = (mr + 2 * lw) / R;
     if (p.layout === 'full') {
       const hx = (w / 2 - frameGap - 2.5) / R - keep, hy = (cy - frameGap - 2.5) / R - keep;
       at[0] = Math.max(-hx, Math.min(hx, at[0])); at[1] = Math.max(-hy, Math.min(hy, at[1]));
     } else { const d = Math.hypot(at[0], at[1]), most = 1 - keep; if (d > most) { at[0] *= most / d; at[1] *= most / d; } }
+    zg.save(); zg.globalCompositeOperation = 'destination-out'; zg.beginPath(); zg.arc(X(at), Y(at), (mr + 1.2 * lw) * k, 0, 2 * Math.PI); zg.fill(); zg.restore();
     if (dark) {
       // Clear a ring of sky round it, so stars and lines don't run into it.
       g.globalCompositeOperation = 'source-over'; g.beginPath(); g.arc(X(at), Y(at), (mr + 1.2 * lw) * k, 0, 2 * Math.PI); g.fill();
@@ -400,7 +546,9 @@ function drawDesign(g, k, sky, pl) {
   g.restore();
   // Moons as circles of their own: a clear ring round each, so it stands apart where it overlaps the sky, then the
   // disc (dark on a dark sky) with the moon in its phase.
+  if (signAt) drawSignCircle(g, zg, k, signAt, zodiac, dark, lw);
   for (const c of apart) {
+    zg.save(); zg.globalCompositeOperation = 'destination-out'; zg.beginPath(); zg.arc(c.x * k, c.y * k, (c.r + 1.2 * lw) * k, 0, 2 * Math.PI); zg.fill(); zg.restore();
     g.save();
     g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(c.x * k, c.y * k, (c.r + 1.2 * lw) * k, 0, 2 * Math.PI); g.fill();
     g.globalCompositeOperation = 'source-over';
@@ -416,11 +564,14 @@ function drawDesign(g, k, sky, pl) {
     const hx = p.layout === 'full' ? (w / 2 - frameGap - 2.5) : R, hy = p.layout === 'full' ? (cy - frameGap - 2.5) : R;
     const off = ins ? -fs * 0.9 : fs * 0.9;
     g.globalCompositeOperation = dark && ins ? 'destination-out' : 'source-over';
-    [['N', 0, -1], ['S', 0, 1], ['E', -1, 0], ['W', 1, 0]].forEach(([c, dx, dy]) =>
-      g.fillText(c, (cx + dx * (hx + off)) * k, (cy + dy * (hy + off)) * k));
+    for (const [c, dx, dy] of [['N', 0, -1], ['S', 0, 1], ['E', -1, 0], ['W', 1, 0]]) {
+      const x = cx + dx * (hx + off), y = cy + dy * (hy + off);
+      if (signAt && Math.hypot(x - signAt.x, y - signAt.y) < signAt.r + fs) continue; // the sign's circle is there
+      g.fillText(c, x * k, y * k);
+    }
     g.globalCompositeOperation = 'source-over';
   }
-  return {cx, cy, R, moon};
+  return {cx, cy, R, moon, zodiac, signAt, apart, up};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -440,6 +591,45 @@ function cardSheet(z0, z1) {
     return [a2 + r * Math.cos(a), b2 - r * Math.sin(a), front ? z1 : z0];
   });
 }
+// The stands, seen from the side: y runs back, z up. Each is four-cornered pieces that share their edges, drawn out
+// across the card between each pair in spans. The slot's floor is square to the card, so it sits flat at any lean.
+// card: where the card stands, for the side view: its bottom back corner and how it leans.
+function standOf(w, h, thick) {
+  if (p.stand === 'none') return null;
+  const L = Math.min(w * 0.7, 120), rect = (y0, y1, z0, z1) => [[y0, z0], [y1, z0], [y1, z1], [y0, z1]];
+  if (p.stand === 'block') {
+    const slot = thick + 0.35, back = 6, front = 3.5, depth = slot + back + front + 6;
+    return {pieces: [rect(0, depth, 0, 4), rect(3, 3 + front, 4, 12), rect(3 + front + slot, 3 + front + slot + back, 4, 14)],
+            spans: [[0, L]], card: [3 + front + slot, 4, 0]};
+  }
+  const easel = p.stand === 'easel', a = p.lean * D2R, sn = Math.sin(a), cs = Math.cos(a), slot = thick + (easel ? 0.8 : 0.35);
+  const up = (q, d) => [q[0] + d * sn, q[1] + d * cs], out = (q, d) => [q[0] - d * cs, q[1] + d * sn], down = q => [q[0] - q[1] * sn / cs, 0];
+  const floor = 3, B = [0, floor], F = out(B, slot), lip = up(F, easel ? 3.5 : 8), wall = 3.5;
+  const pieces = [[[F[0] - wall - (easel ? 3 : 1), 0], down(F), lip, [lip[0] - wall, lip[1]]], [down(F), down(B), B, F]];
+  if (easel) {
+    // A tall back and a leg from its top, 4.5 mm thick.
+    const t = 4.5, top = up(B, Math.max(35, 0.55 * h)), rear = out(top, -t), foot = rear[0] + 0.3 * top[1] + 6;
+    pieces.push([down(B), down(rear), rear, top]);
+    // The leg's inner edge runs beside its outer one and meets the back's rear face at J.
+    const dy = foot + t - rear[0], dz = -rear[1], len = Math.hypot(dy, dz), wide = t * len / -dz;
+    // Outer edge: rear to (foot + t, 0). Inner: the same, wide nearer the back. On the rear face: rear - d * (sn, cs).
+    const d = wide / (sn / cs + dy / -dz) / cs, J = [rear[0] - d * sn, rear[1] - d * cs];
+    pieces.push([J, [foot + t - wide, 0], [foot + t, 0], rear]);
+    const W = Math.max(30, Math.min(80, 0.4 * w));
+    return {pieces, spans: [[0, W]], side: true, card: [B[0], B[1], a]};
+  }
+  // The wall behind the slot, and a wedge down to a foot well behind the card's middle.
+  const top = up(B, Math.max(16, 0.14 * h)), T2 = [top[0] + 4, top[1]], rear = Math.max(T2[0] + 10, h / 2 * sn + 12);
+  pieces.push([down(B), [T2[0], 0], T2, top], [[T2[0], 0], [rear, 0], [rear, 3], T2]);
+  return {pieces, spans: p.stand === 'feet' ? [[0, 12], [20, 32]] : [[0, L]], card: [B[0], B[1], a]};
+}
+// A piece drawn out from x0 to x1. The easel prints on its side: its outline flat on the bed.
+function drawnOut(q, x0, x1, side) {
+  return Lamp.sheet(2, 2, false, (i, j, front) => {
+    const [y, z] = q[j ? (i ? 2 : 3) : (i ? 1 : 0)], x = front ? x1 : x0;
+    return side ? [y, z, x] : [x, y, z];
+  });
+}
 function build() {
   const pl = place(), [w, h] = size();
   if (!pl || !isFinite(pl.lat) || Math.abs(pl.lat) > 90) return {problem: 'Latitude must be between −90 and 90.'};
@@ -450,7 +640,13 @@ function build() {
   const g = cv.getContext('2d');
   g.translate(1, 1);
   g.save(); outline(g, k, 0.3); g.clip();
-  const layout = drawDesign(g, k, sky, pl);
+  const zcv = document.createElement('canvas');
+  zcv.width = nu; zcv.height = nv;
+  const zg = zcv.getContext('2d');
+  zg.translate(1, 1);
+  zg.save(); outline(zg, k, 0.3); zg.clip();
+  const layout = drawDesign(g, k, sky, pl, zg);
+  zg.restore();
   g.restore();
   const alpha = g.getImageData(0, 0, nu, nv).data;
   // One point per pixel: the front rises by the design's height where it is inked, and lies on the card elsewhere.
@@ -461,15 +657,25 @@ function build() {
     return [(i - 1 + 0.5) * p.res, h - (j - 1 + 0.5) * p.res, front ? z0 + p.raise * a : z0];
   });
   const card = cardSheet(0, z0);
-  const stand = [];
-  if ($('stand').checked) {
-    // A block with a slot the card stands in, a little wider than the card is thick.
-    const L = Math.min(w * 0.7, 120), slot = p.base + p.raise + 0.35, back = 6, front = 3.5, depth = slot + back + front + 6;
-    stand.push(Lamp.box(0, L, 0, depth, 0, 4), Lamp.box(0, L, 3, 3 + front, 4, 12), Lamp.box(0, L, 3 + front + slot, 3 + front + slot + back, 4, 14));
+  // The sign in its own colour: the same kind of sheet, only as big as the sign.
+  let zodiac = null;
+  if (layout.zodiac && $('zodiacOwn').checked) {
+    const za = zg.getImageData(0, 0, nu, nv).data;
+    let i0 = nu, i1 = -1, j0 = nv, j1 = -1;
+    for (let j = 0; j < nv; ++j) for (let i = 0; i < nu; ++i) if (za[4 * (j * nu + i) + 3]) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    if (i1 >= 0) {
+      i0 = Math.max(0, i0 - 1); j0 = Math.max(0, j0 - 1); i1 = Math.min(nu - 1, i1 + 1); j1 = Math.min(nv - 1, j1 + 1);
+      zodiac = Lamp.sheet(i1 - i0 + 1, j1 - j0 + 1, false, (i, j, front) => {
+        const u = i + i0, v = j + j0;
+        return [(u - 0.5) * p.res, h - (v - 0.5) * p.res, front ? z0 + p.raise * za[4 * (v * nu + u) + 3] / 255 : z0];
+      });
+    }
   }
+  const standShape = standOf(w, h, z1), stand = [];
+  if (standShape) for (const [x0, x1] of standShape.spans) for (const q of standShape.pieces) stand.push(drawnOut(q, x0, x1, standShape.side));
   let ink = 0;
   for (let n = 3; n < alpha.length; n += 4) ink += alpha[n] > 127;
-  return {card, design, stand, sky, layout, t, image: cv, size: [w, h, z1], inkArea: ink * p.res * p.res,
+  return {card, design, zodiac, zodiacImage: zcv, stand, standShape, sky, layout, t, image: cv, size: [w, h, z1], inkArea: ink * p.res * p.res,
           triangles: 4 * nu * nv + 4 * 720 + stand.length * 12};
 }
 
@@ -490,10 +696,33 @@ function update() {
   $('customPlace').classList.toggle('hidden', $('city').value !== 'custom');
   for (const r of cardRows) r.classList.toggle('hidden', p.layout === 'coaster');
   roundRow.classList.toggle('hidden', p.layout !== 'coaster');
+  on('zodiac', p.zodiac); on('zplace', signPlace()); on('stand', p.stand);
+  $('zodiacBox').classList.toggle('hidden', p.zodiac === 'none');
+  $('zodiacPlaceSeg').classList.toggle('hidden', p.show === 'moon');
+  $('zodiacCircleBox').classList.toggle('hidden', signPlace() !== 'circle');
+  $('zodiacColourBox').classList.toggle('hidden', p.zodiac === 'none' || !$('zodiacOwn').checked);
+  on('zside', signSide());
+  leanRow.classList.toggle('hidden', p.stand === 'none' || p.stand === 'block');
   const pl = place();
   $('details').placeholder = pl ? detailLine(pl) : '';
   clearTimeout(timer);
   timer = setTimeout(render, 120);
+}
+// The card in its stand from the side, in the corner of the preview.
+function drawSide(g, dpr, W, H) {
+  const st = built.standShape;
+  if (!st) return;
+  const [, h, thick] = built.size, [y, z, a] = st.card, sn = Math.sin(a), cs = Math.cos(a);
+  const card = [[y, z], [y + h * sn, z + h * cs], [y + h * sn - thick * cs, z + h * cs + thick * sn], [y - thick * cs, z + thick * sn]];
+  const all = [...st.pieces.flat(), ...card], y0 = Math.min(...all.map(q => q[0])), y1 = Math.max(...all.map(q => q[0])), z1 = Math.max(...all.map(q => q[1]));
+  const s = Math.min(150 * dpr / z1, 110 * dpr / (y1 - y0), 0.28 * H / z1, 0.2 * W / (y1 - y0)), ox = W - 18 * dpr - s * y1, oy = H - 34 * dpr;
+  const shape = (q, colour) => { g.fillStyle = g.strokeStyle = colour; g.lineWidth = 0.7 * dpr; g.beginPath(); for (const [u, v] of q) g.lineTo(ox + s * u, oy - s * v); g.closePath(); g.fill(); g.stroke(); };
+  g.save();
+  shape(card, $('cardColour').value);
+  for (const q of st.pieces) shape(q, '#7d828c');
+  g.fillStyle = '#9a9da6'; g.font = `${11 * dpr}px "Avenir Next", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
+  g.fillText('From the side', Math.min(ox + s * (y0 + y1) / 2, W - 52 * dpr), oy + 8 * dpr);
+  g.restore();
 }
 function render() {
   built = build();
@@ -504,6 +733,13 @@ function render() {
     if (p.titleSize < 7 && /Snell|Savoye|Zapfino|Brush|Bradley/.test(p.titleFont)) problems.push('Script letters this small have hairlines too thin to print; make the names 7 mm or more.');
     if (p.smallSize < 3.2) problems.push('Small words under 3.2 mm need a 0.2 mm nozzle to print clearly.');
     if (p.sky === 'dark' && p.starSize < 80 && p.limit > 5.5) problems.push('The faintest stars are holes under half a millimetre; a 0.4 mm nozzle may close them. Raise Star size or lower Faintest star.');
+  }
+  if (!built.problem) {
+    const {zodiac: s, up, signAt: c, apart} = built.layout;
+    if (s && up === 0) problems.push(`${s.name} was below the horizon then, so it is not in this sky. Choose Its own circle to show it.`);
+    else if (s && up < 1) problems.push(`Part of ${s.name} was below the horizon then. Choose Its own circle to show all of it.`);
+    if (c && apart.some(m => Math.hypot(m.x - c.x, m.y - c.y) < m.r + c.r)) problems.push('The moon covers part of the sign’s circle. Make one of them smaller, or move the moon.');
+    if (built.standShape && built.standShape.side && built.standShape.pieces.flat().some(q => q[1] > Math.min(...printer.bed) - 5)) problems.push('The easel is bigger than your plate.');
   }
   $('problem').innerHTML = problems.join('<br>');
   $('problem').classList.toggle('hidden', !problems.length);
@@ -519,21 +755,27 @@ function render() {
   g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 24 * dpr; g.shadowOffsetY = 6 * dpr;
   g.fillStyle = $('cardColour').value; outline(g, s, 0); g.fill();
   g.shadowColor = 'transparent';
-  const tint = document.createElement('canvas');
-  tint.width = built.image.width; tint.height = built.image.height;
-  const tg = tint.getContext('2d');
-  tg.drawImage(built.image, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = $('inkColour').value; tg.fillRect(0, 0, tint.width, tint.height);
   g.imageSmoothingQuality = 'high';
-  g.drawImage(tint, -s * p.res, -s * p.res, tint.width * s * p.res, tint.height * s * p.res);
+  for (const [image, colour] of [[built.image, 'inkColour'], ...(built.zodiac ? [[built.zodiacImage, 'zodiacColour']] : [])]) {
+    const tint = document.createElement('canvas');
+    tint.width = image.width; tint.height = image.height;
+    const tg = tint.getContext('2d');
+    tg.drawImage(image, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = $(colour).value; tg.fillRect(0, 0, tint.width, tint.height);
+    g.drawImage(tint, -s * p.res, -s * p.res, tint.width * s * p.res, tint.height * s * p.res);
+  }
   g.restore();
+  drawSide(g, dpr, c.width, c.height);
   const pl = place(), when = new Date(built.t);
   $('facts').textContent = `${w} × ${h} mm, ${built.size[2].toFixed(1)} mm thick; the sky over ${pl.name || 'the place'} at ` +
     `${when.toISOString().slice(11, 16)} UTC, ` + (p.show === 'moon' ? '' : `${built.sky.stars.length} stars above the horizon. `) +
     (p.show !== 'stars' ? `${built.layout.moon.name}, ${Math.round(built.layout.moon.lit * 100)}% lit` +
       (p.show === 'both' && moonPlace() === 'sky' && built.layout.moon.alt <= 0 ? ', below the horizon then, so it is shown at the top right of the sky. ' :
        moonPlace() === 'arc' ? ', at the top of the arc, with the moon every three to four nights before and after it. ' : '. ') : '') +
-    `It prints face up as two parts of one object: Card, then Design from ${p.base} mm. Give Design your second filament in the object list, ` +
-    `or with one nozzle add a filament change at ${p.base} mm in the layer slider. ` + ($('stand').checked ? 'The stand is a separate object.' : '');
+    (built.zodiac ? `It prints face up as three parts of one object: Card in filament 1, then Design in filament 2 and ${built.layout.zodiac.name} in filament 3 from ${p.base} mm. ` +
+      'That needs a printer that changes filament by itself; for a single change of filament, turn off the sign’s own colour. '
+      : `It prints face up as two parts of one object: Card, then Design from ${p.base} mm. Give Design your second filament in the object list, ` +
+        `or with one nozzle add a filament change at ${p.base} mm in the layer slider. `) +
+    ({none: '', feet: 'The two feet are a separate object; put one near each side of the card.', easel: 'The easel is a separate object and prints on its side.'}[p.stand] ?? 'The stand is a separate object.');
 }
 
 window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
@@ -541,7 +783,9 @@ $('cancel').onclick = () => post({cmd: 'close'});
 $('add').onclick = () => {
   if (!built || built.problem) return;
   const more = built.stand.length ? [{name: 'Star map stand', parts: [{name: 'Stand', sheets: built.stand}]}] : [];
-  post(Lamp.addMessage('Star map', [{name: 'Card', sheets: [built.card]}, {name: 'Design', sheets: [built.design]}], more));
+  const sign = built.zodiac ? [{name: built.layout.zodiac.name, sheets: [built.zodiac], extruder: 3}] : [];
+  post(Lamp.addMessage('Star map', [{name: 'Card', sheets: [built.card], ...(sign.length ? {extruder: 1} : {})},
+                                    {name: 'Design', sheets: [built.design], ...(sign.length ? {extruder: 2} : {})}, ...sign], more));
 };
 window.onresize = () => { clearTimeout(timer); timer = setTimeout(render, 120); };
 sync();
@@ -549,5 +793,16 @@ update();
 post({cmd: 'ready'});
 </script>
 <script src="maker_state.js"></script>
+<script>
+// Settings saved before there was a choice of stands had a checkbox: keep "no stand" for those who had it off.
+{
+  const next = window.fromApp;
+  window.fromApp = m => {
+    const last = m && m.type === 'store' && m.data && m.data.last;
+    if (last && last.p && last.p.stand === undefined && last.dom && last.dom['#stand'] === false) last.p.stand = 'none';
+    next(m);
+  };
+}
+</script>
 </body>
 </html>
