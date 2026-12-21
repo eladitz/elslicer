@@ -873,6 +873,8 @@ public:
     int select_plate(int plate_index, bool need_slice = false);
     //BBS: update progress result
     void apply_background_progress();
+    // Pauses for objects a maker just added, kept on the plate each object is on.
+    void add_object_pauses(const std::vector<size_t> &object_ids, const std::vector<CustomGCode::Item> &pauses);
     //BBS: select the plate by hover_id
     int select_plate_by_hover_id(int hover_id, bool right_click = false, bool isModidyPlateName = false);
     //BBS: add an empty plate and switch to it (the toolbar's Add Plate). Returns the new

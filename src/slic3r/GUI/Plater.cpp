@@ -7439,6 +7439,9 @@ struct Plater::priv
     Slic3r::Print               fff_print;
     Slic3r::SLAPrint            sla_print;
     Slic3r::Model               model;
+    // Pauses that makers added with their objects, for this session; see sync_object_pauses().
+    std::vector<CustomGCode::ObjectPauses> object_pauses;
+    void sync_object_pauses();
     PrinterTechnology           printer_technology = ptFFF;
     Slic3r::GCodeProcessorResult gcode_result;
 
@@ -11262,6 +11265,7 @@ void Plater::priv::delete_all_objects_from_model()
     //BBS
     model.calib_pa_pattern.reset();
     model.plates_custom_gcodes.clear();
+    object_pauses.clear();
 }
 
 void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
@@ -11355,6 +11359,7 @@ void Plater::priv::reset(bool apply_presets_change, bool reload_presets)
     //BBS
     model.calib_pa_pattern.reset();
     model.plates_custom_gcodes.clear();
+    object_pauses.clear();
 
     // BBS
     m_saved_timestamp = m_backup_timestamp = size_t(-1);
@@ -11842,6 +11847,21 @@ std::string imex_placement_error(PartPlate* plate)
 
 } // namespace
 
+// A maker's pauses follow its object to whichever plate it is on, e.g. after arranging or dragging it to another.
+void Plater::priv::sync_object_pauses()
+{
+    if (object_pauses.empty())
+        return;
+    CustomGCode::move_object_pauses(model.plates_custom_gcodes, object_pauses, [this](size_t id) {
+        for (size_t k = 0; k < model.objects.size(); ++k)
+            if (model.objects[k]->id().id == id) {
+                const int plate = partplate_list.find_instance(int(k), 0);
+                return plate >= 0 && plate < partplate_list.get_plate_count() ? plate : CustomGCode::ObjectPauses::KEEP;
+            }
+        return CustomGCode::ObjectPauses::NOWHERE;
+    });
+}
+
 unsigned int Plater::priv::update_background_process(bool force_validation, bool postpone_error_messages, bool switch_print)
 {
     // bitmap of enum UpdateBackgroundProcessReturnState
@@ -11854,6 +11874,7 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
     // applied to the Print below, so the prism change rides this same apply.
     if (printer_technology == ptFFF && this->ensure_belt_purge_tower())
         return_state |= UPDATE_BACKGROUND_PROCESS_REFRESH_SCENE;
+    sync_object_pauses();
     // Update the "out of print bed" state of ModelInstances.
     update_print_volume_state();
     // Apply new config to the possibly running background task.
@@ -16563,6 +16584,7 @@ int Plater::new_project(bool skip_confirm, bool silent, const wxString& project_
 {
     model().calib_pa_pattern.reset(nullptr);
     model().plates_custom_gcodes.clear();
+    p->object_pauses.clear();
 
     bool transfer_preset_changes = false;
     // BBS: save confirm
@@ -16656,6 +16678,7 @@ void Plater::load_project(wxString const& filename2,
 {
     model().calib_pa_pattern.reset(nullptr);
     model().plates_custom_gcodes.clear();
+    p->object_pauses.clear();
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "filename is: " << filename2 << "and originfile is: " << originfile;
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__;
@@ -23282,6 +23305,22 @@ Camera& Plater::get_camera()
 }
 
 //BBS: partplate list related functions
+void Plater::add_object_pauses(const std::vector<size_t> &object_ids, const std::vector<CustomGCode::Item> &pauses)
+{
+    if (pauses.empty())
+        return;
+    for (const size_t id : object_ids)
+        p->object_pauses.push_back({id, CustomGCode::ObjectPauses::NOWHERE, pauses});
+    p->sync_object_pauses();
+    // An object that isn't on a plate yet gets its pauses on this one until it is moved.
+    for (CustomGCode::ObjectPauses &object : p->object_pauses)
+        if (object.plate == CustomGCode::ObjectPauses::NOWHERE && std::find(object_ids.begin(), object_ids.end(), object.object_id) != object_ids.end()) {
+            const int current = p->partplate_list.get_curr_plate_index();
+            CustomGCode::move_object_pauses(p->model.plates_custom_gcodes, p->object_pauses,
+                [&object, current](size_t id) { return id == object.object_id ? current : CustomGCode::ObjectPauses::KEEP; });
+        }
+}
+
 PartPlateList& Plater::get_partplate_list()
 {
     return p->partplate_list;
@@ -23289,6 +23328,7 @@ PartPlateList& Plater::get_partplate_list()
 
 void Plater::apply_background_progress()
 {
+    p->sync_object_pauses();
     PartPlate* part_plate = p->partplate_list.get_curr_plate();
     int plate_index = p->partplate_list.get_curr_plate_index();
     bool result_valid = part_plate->is_slice_result_valid();
@@ -23333,6 +23373,7 @@ int Plater::select_plate(int plate_index, bool need_slice)
         //select successfully
         p->partplate_list.update_slice_context_to_current_plate(p->background_process);
         p->preview->update_gcode_result(p->partplate_list.get_current_slice_result());
+        p->sync_object_pauses();
         p->update_print_volume_state();
 
         PartPlate* part_plate = p->partplate_list.get_curr_plate();
@@ -23988,6 +24029,7 @@ int Plater::select_plate_by_hover_id(int hover_id, bool right_click, bool isModi
             //select successfully
             p->partplate_list.update_slice_context_to_current_plate(p->background_process);
             p->preview->update_gcode_result(p->partplate_list.get_current_slice_result());
+            p->sync_object_pauses();
             p->update_print_volume_state();
 
             PartPlate* part_plate = p->partplate_list.get_curr_plate();

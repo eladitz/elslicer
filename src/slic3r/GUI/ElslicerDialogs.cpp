@@ -3235,25 +3235,20 @@ indexed_triangle_set sheet_mesh(int nu, int nv, bool wrap, const float *points)
 
 } // namespace
 
-// data.pauses: [{z, message}], heights the print stops at, such as to lay fabric over the first layers. They go on
-// the current plate, each before the layer printed at z, replacing a pause already there.
-static void add_maker_pauses(const json &data)
+// data.pauses: [{z, message}], heights the print stops at, such as to lay fabric over the first layers. Each comes
+// before the layer printed at z, on whichever plate the objects are on.
+static void add_maker_pauses(const json &data, const std::vector<size_t> &object_ids)
 {
     const auto it = data.find("pauses");
-    if (it == data.end() || !it->is_array() || it->empty())
+    if (it == data.end() || !it->is_array())
         return;
-    Plater                        *plater = wxGetApp().plater();
-    std::vector<CustomGCode::Item> &items = plater->model().plates_custom_gcodes[plater->get_partplate_list().get_curr_plate_index()].gcodes;
+    std::vector<CustomGCode::Item> items;
     for (const json &pause : *it) {
         const double z = pause.is_object() ? pause.value("z", 0.) : 0.;
-        if (!(z > 0.) || z > 1000.)
-            continue;
-        items.erase(std::remove_if(items.begin(), items.end(),
-                                   [z](const CustomGCode::Item &item) { return item.type == CustomGCode::PausePrint && std::abs(item.print_z - z) < EPSILON; }),
-                    items.end());
-        items.push_back(CustomGCode::Item{z, CustomGCode::PausePrint, 1, std::string(), pause.value("message", std::string())});
+        if (z > 0. && z <= 1000.)
+            items.push_back(CustomGCode::Item{z, CustomGCode::PausePrint, 1, std::string(), pause.value("message", std::string())});
     }
-    std::sort(items.begin(), items.end());
+    wxGetApp().plater()->add_object_pauses(object_ids, items);
 }
 
 json maker_printer_info()
@@ -3278,7 +3273,7 @@ bool add_maker_objects(const json &data)
 {
     // TRN Undo history: a lampshade, lithophane, box, stamp, bag, star map or frame made in its maker and added to the plate.
     Plater::TakeSnapshot snapshot(wxGetApp().plater(), _u8L("Add model"));
-    bool added = false;
+    std::vector<size_t> added;
     for (const json &object : data.value("objects", json::array())) {
         std::vector<TriangleMesh> meshes;
         std::vector<wxString>     names;
@@ -3316,11 +3311,11 @@ bool add_maker_objects(const json &data)
                             volume->config.set("extruder", extruders[k]);
         // The next object looks for an empty place on the plate, so this one must be in the scene first.
         wxGetApp().plater()->update();
-        added = true;
+        added.push_back(wxGetApp().plater()->model().objects.back()->id().id);
     }
-    if (added)
-        add_maker_pauses(data);
-    return added;
+    if (!added.empty())
+        add_maker_pauses(data, added);
+    return !added.empty();
 }
 
 namespace {

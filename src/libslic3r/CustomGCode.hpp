@@ -1,6 +1,7 @@
 #ifndef slic3r_CustomGCode_hpp_
 #define slic3r_CustomGCode_hpp_
 
+#include <functional>
 #include <map>
 #include <cstddef>
 #include <string>
@@ -93,6 +94,21 @@ extern void check_mode_for_custom_gcode_per_print_z(Info& info);
 // Return pairs of <print_z, 1-based extruder ID> sorted by increasing print_z from custom_gcode_per_print_z.
 // print_z corresponds to the first layer printed with the new extruder.
 std::vector<std::pair<double, unsigned int>> custom_tool_changes(const Info& custom_gcode_per_print_z, size_t num_extruders);
+
+// Pauses that belong to one object, such as the one to drop an NFC tag into its pocket. They have to be on the plate
+// the object is printed on.
+struct ObjectPauses
+{
+    static constexpr int NOWHERE = -1;  // the object is gone, e.g. deleted; an undo may bring it back
+    static constexpr int KEEP    = -2;  // the object isn't on any plate now; its pauses stay where they are
+
+    size_t            object_id = 0;
+    int               plate     = NOWHERE;  // the plate the pauses are on now
+    std::vector<Item> items;
+};
+// Moves the pauses of each object that has changed plate to its new plate. plate_of gives an object's plate index,
+// NOWHERE or KEEP. Pauses of an object that stayed are left alone, so ones the user removed don't come back.
+void move_object_pauses(std::map<int, Info> &plates, std::vector<ObjectPauses> &objects, const std::function<int(size_t)> &plate_of);
 
 } // namespace CustomGCode
 

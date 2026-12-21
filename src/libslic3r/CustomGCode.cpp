@@ -1,4 +1,7 @@
 #include "CustomGCode.hpp"
+#include <algorithm>
+#include <cmath>
+#include <functional>
 #include <vector>
 #include <utility>
 #include <cstddef>
@@ -110,6 +113,39 @@ std::vector<std::pair<double, unsigned int>> custom_tool_changes(const Info& cus
             custom_tool_changes.emplace_back(custom_gcode.print_z, static_cast<unsigned int>(size_t(custom_gcode.extruder) > num_extruders ? 1 : custom_gcode.extruder));
         }
     return custom_tool_changes;
+}
+
+void move_object_pauses(std::map<int, Info> &plates, std::vector<ObjectPauses> &objects, const std::function<int(size_t)> &plate_of)
+{
+    // The layer slider works out the heights again when it is edited, so they are the same only within a tolerance.
+    const auto same_height = [](const Item &a, const Item &b) { return a.type == b.type && std::abs(a.print_z - b.print_z) < 1e-3; };
+    const auto wants = [&same_height](const ObjectPauses &object, const Item &item) {
+        return std::any_of(object.items.begin(), object.items.end(), [&](const Item &own) { return same_height(own, item) && own.extra == item.extra; });
+    };
+    for (ObjectPauses &object : objects) {
+        const int from = object.plate, to = plate_of(object.object_id);
+        if (to == ObjectPauses::KEEP || to == from)
+            continue;
+        object.plate = to;
+        if (const auto old = plates.find(from); old != plates.end()) {
+            std::vector<Item> &gcodes = old->second.gcodes;
+            gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(), [&](const Item &item) {
+                // Another object still on that plate may need the same pause.
+                return wants(object, item) && std::none_of(objects.begin(), objects.end(), [&](const ObjectPauses &other) {
+                    return other.plate == from && wants(other, item);
+                });
+            }), gcodes.end());
+        }
+        if (to < 0)
+            continue;
+        std::vector<Item> &gcodes = plates[to].gcodes;
+        for (const Item &own : object.items) {
+            // One pause for each height: a new one replaces what was there.
+            gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(), [&](const Item &item) { return same_height(own, item); }), gcodes.end());
+            gcodes.push_back(own);
+        }
+        std::sort(gcodes.begin(), gcodes.end());
+    }
 }
 
 } // namespace CustomGCode
