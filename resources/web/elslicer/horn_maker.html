@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Horns</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 340px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .fil { display: grid; grid-template-columns: 118px repeat(4, 1fr); gap: 4px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .fil span { color: var(--muted); }
+  .fil button { padding: 4px 0; font-size: 12px; }
+  .fil button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=text] { width: 100%; }
+  .field { margin: 6px 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.tip { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  .seg button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid.three { grid-template-columns: repeat(3, 1fr); }
+  label.tick { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Horns</h1>
+  <p class="sub" style="margin-bottom:8px">Horns that screw onto a headband, a tiara or a disc to sew on. They all share one screw, so print one base and swap the horns.</p>
+
+  <h3>Horns</h3>
+  <div class="grid three" id="kinds"></div>
+
+  <h3>They screw onto</h3>
+  <div class="grid" id="bases"></div>
+  <div id="bandBox">
+    <div class="slider-group" id="bandSliders"></div>
+    <label class="tick"><input type="checkbox" id="teeth" checked> Little teeth inside, to hold in the hair</label>
+  </div>
+  <div id="tiaraBox">
+    <div class="grid" id="styles" style="margin-top:8px"></div>
+    <div id="tiaraSliders"></div>
+    <label class="tick"><input type="checkbox" id="beads" checked> Beads</label>
+    <p class="tip">Tie elastic or a ribbon through the eyelets at its ends.</p>
+  </div>
+  <div id="countBox">
+    <div class="seg" id="counts"></div>
+    <div id="placeSliders"></div>
+    <div id="secondSliders"></div>
+  </div>
+
+  <h3>Shape</h3>
+  <div id="shapeSliders"></div>
+  <h3>Surface</h3>
+  <div class="grid three" id="textures"></div>
+  <div id="surfaceSliders"></div>
+  <h3>Extras</h3>
+  <div class="grid" id="branches"></div>
+  <div id="extraSliders"></div>
+  <div class="seg" id="collars"></div>
+
+  <h3>Screw</h3>
+  <div class="seg" id="screws"></div>
+  <div id="screwSliders"></div>
+  <p class="tip">16 mm is a standard M16 × 2 thread. 10 mm is for small horns; the two don't fit each other. If the horns are too tight or too loose, change the gap. If they stop before they face the right way, raise Turn further by as many degrees.</p>
+
+  <h3>Printing</h3>
+  <div class="seg" id="prints"></div>
+  <p class="tip" id="printTip"></p>
+  <label class="tick"><input type="checkbox" id="addHorns" checked> Add the horns</label>
+  <label class="tick"><input type="checkbox" id="addBase" checked> Add what they screw onto</label>
+  <label class="tick"><input type="checkbox" id="addTest"> Add a small stud and nut, to try the screw first</label>
+
+  <h3>Filaments</h3>
+  <div id="fils"></div>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="worn">As worn</button><button data-view="bed">As printed</button></div>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="sharpview.js"></script>
+<script src="hornkit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+const K = HornKit, PI = Math.PI, f0 = v => Math.round(v).toString();
+
+// Each kind sets every setting of the shape and surface; what it isn't given is as in PLAIN.
+const PLAIN = {len: 120, dia: 30, belly: 0.5, bend1: 0, bend2: 0, side: 0, cork: 0, turns: 1, flat: 0, tex: 'smooth', count: 14, depth: 0.6, spikes: 0, spike: 0.5, branch: 'none', branchLen: 1, collar: 'none', facing: 0};
+const KINDS = {
+  devil: ['Devil', {len: 85, dia: 28, bend1: 40, bend2: 45, belly: 0.55}],
+  sorceress: ['Sorceress', {len: 190, dia: 34, bend1: 78, bend2: -82, tex: 'layers', count: 22, belly: 0.45}],
+  serpent: ['Serpent', {len: 200, dia: 30, bend1: 105, bend2: -75, tex: 'cracked', count: 24, depth: 0.8, belly: 0.55}],
+  ram: ['Ram', {len: 340, dia: 40, bend1: 190, bend2: 260, side: 34, tex: 'rings', count: 30, facing: 100, belly: 0.75, depth: 0.7}],
+  goat: ['Goat', {len: 210, dia: 34, bend1: 45, bend2: 62, tex: 'rings', count: 20, facing: 80, belly: 0.6}],
+  bull: ['Bull', {len: 150, dia: 36, bend1: -28, bend2: 105, belly: 0.62, collar: 'rope'}],
+  impala: ['Impala', {len: 230, dia: 28, bend1: 70, bend2: -48, tex: 'rings', count: 26, belly: 0.55, depth: 0.8, facing: 30}],
+  kudu: ['Kudu', {len: 260, dia: 32, bend1: 18, bend2: 0, cork: 20, turns: 1.6, tex: 'grooves', belly: 0.55, facing: 60}],
+  unicorn: ['Unicorn', {len: 170, dia: 28, tex: 'spiral', count: 11, depth: 0.7, belly: 0.25}],
+  dragon: ['Dragon', {len: 170, dia: 36, bend1: 62, bend2: -40, tex: 'scales', count: 17, spikes: 5, spike: 0.5, facing: 70, depth: 0.8}],
+  bones: ['Bones', {len: 170, dia: 34, bend1: 60, bend2: 15, tex: 'spine', count: 15, depth: 1, facing: 40, belly: 0.6}],
+  wing: ['Blade', {len: 210, dia: 40, bend1: 72, bend2: -70, flat: 0.85, tex: 'bark', depth: 0.45, spikes: 6, spike: 0.25, branch: 'fork', facing: 80, belly: 0.65}],
+  antlers: ['Antlers', {len: 230, dia: 27, bend1: -18, bend2: 100, tex: 'grooves', depth: 0.5, branch: 'antler', belly: 0.6, facing: 10}],
+  branch: ['Branch', {len: 190, dia: 28, bend1: 60, bend2: -55, tex: 'bark', depth: 1, branch: 'twigs', belly: 0.6}],
+};
+const p = {kind: 'sorceress', ...PLAIN, ...KINDS.sorceress[1], base: 'band', horns: 2, apart: 42, second: 66, secondSize: 60, inside: 122, bandWidth: 12, bandThick: 3.2,
+  style: 'thorns', round: 56, wrap: 95, tall: 62, dip: 22, lean: 8, points: 3, tApart: 40, tOut: 30, screw: 'big', gap: 0.3, turn: 0, print: 'stand', tips: 0,
+  fHorn: 1, fTip: 1, fTrim: 1, fBase: 1, view: 'worn'};
+
+// The kinds are drawn for a headband, where the horns lean out further than on a tiara; there the ones that curve
+// towards each other curve less, so they stand the same way.
+const bendFor = kind => { const k = {...PLAIN, ...KINDS[kind][1]}; return p.base === 'tiara' && Math.abs(k.facing) < 60 && kind !== 'unicorn' ? k.bend1 - 22 : k.bend1; };
+const sliders = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(min, Math.min(max, v))); update(); } };
+  $(parent).appendChild(row);
+  sliders[key] = set; set(p[key]); set.row = row;
+  return row;
+}
+const buttons = (box, attr, list, pick) => { for (const [v, name, small] of list) { const b = document.createElement('button'); b.dataset[attr] = v; b.innerHTML = name + (small ? `<small>${small}</small>` : ''); b.onclick = () => { pick(v); update(); }; $(box).appendChild(b); } };
+const names = o => Object.entries(o).map(([k, v]) => [k, v.name]);
+const setAll = o => { for (const [k, v] of Object.entries(o)) sliders[k] ? sliders[k](v) : p[k] = v; };
+
+buttons('kinds', 'kind', Object.entries(KINDS).map(([k, v]) => [k, v[0]]), v => { p.kind = v; setAll({...PLAIN, ...KINDS[v][1]}); sliders.bend1(bendFor(v)); if (v === 'unicorn') p.horns = 1; else if (p.horns === 1) p.horns = 2; if (!K.flatHorn(p)) p.print = 'stand'; });
+buttons('bases', 'base', [['band', 'Headband', 'over the head'], ['tiara', 'Tiara', 'on the forehead'], ['disc', 'Sew-on discs', 'for a hat or hood'], ['none', 'Nothing', 'just the horns']], v => { const as = p.bend1 === bendFor(p.kind); p.base = v; if (as) sliders.bend1(bendFor(p.kind)); });
+buttons('styles', 'style', names(K.TIARAS), v => { p.style = v; });
+buttons('counts', 'horns', [[1, 'One'], [2, 'Two'], [4, 'Four']], v => { if (v === 4 && p.horns !== 4) { sliders.apart(Math.min(p.apart, 32)); sliders.second(68); } p.horns = v; });
+buttons('textures', 'tex', names(K.TEXTURES), v => { p.tex = v; });
+buttons('branches', 'branch', names(K.BRANCHES), v => { p.branch = v; });
+buttons('collars', 'collar', [['none', 'No collar'], ['rope', 'Rope'], ['ring', 'Ring']], v => { p.collar = v; });
+buttons('screws', 'screw', names(K.SCREWS), v => { p.screw = v; });
+buttons('prints', 'print', [['stand', 'Standing', 'in one piece'], ['halves', 'Lying down', 'two halves to glue']], v => { p.print = v; });
+
+slider('bandSliders', 'inside', 'Width inside (mm)', 95, 150, 1);
+slider('bandSliders', 'bandWidth', 'Band width (mm)', 8, 18, 1);
+slider('bandSliders', 'bandThick', 'Band thickness (mm)', 2, 5, 0.2);
+slider('tiaraSliders', 'round', 'Round the head (cm)', 48, 64, 0.5);
+slider('tiaraSliders', 'tall', 'Height (mm)', 25, 110, 1);
+slider('tiaraSliders', 'dip', 'Point on forehead (mm)', 0, 40, 1);
+slider('tiaraSliders', 'points', 'Points each side', 1, 6, 1);
+slider('tiaraSliders', 'lean', 'Leans out (°)', 0, 25, 1);
+slider('tiaraSliders', 'wrap', 'Reaches round (°)', 60, 120, 1);
+slider('placeSliders', 'apart', 'From the top (°)', 12, 70, 1);
+slider('placeSliders', 'tApart', 'From the middle (°)', 12, 75, 1);
+slider('placeSliders', 'tOut', 'Lean outwards (°)', 0, 40, 1);
+slider('secondSliders', 'second', 'Second pair (°)', 30, 90, 1);
+slider('secondSliders', 'secondSize', 'Second pair size (%)', 30, 100, 5);
+slider('shapeSliders', 'len', 'Length (mm)', 45, 450, 5);
+slider('shapeSliders', 'dia', 'Width at the foot (mm)', 16, 60, 1);
+slider('shapeSliders', 'belly', 'Fullness', 0, 1, 0.05);
+slider('shapeSliders', 'bend1', 'First curve (°)', -270, 270, 1);
+slider('shapeSliders', 'bend2', 'Second curve (°)', -360, 360, 1);
+slider('shapeSliders', 'side', 'Swings sideways (°)', -90, 90, 1);
+slider('shapeSliders', 'cork', 'Corkscrew (mm)', 0, 45, 1);
+slider('shapeSliders', 'turns', 'Corkscrew turns', 0.5, 4, 0.1);
+slider('shapeSliders', 'flat', 'Flat like a blade', 0, 1, 0.05);
+slider('shapeSliders', 'facing', 'Faces (°)', -180, 180, 5);
+slider('surfaceSliders', 'depth', 'Depth', 0.1, 1.5, 0.05);
+slider('surfaceSliders', 'count', 'How many', 3, 50, 1);
+slider('extraSliders', 'branchLen', 'Prong length', 0.4, 1.6, 0.05);
+slider('extraSliders', 'spikes', 'Spikes', 0, 12, 1);
+slider('extraSliders', 'spike', 'Spike length', 0.1, 1.5, 0.05);
+slider('extraSliders', 'tips', 'Coloured tips (%)', 0, 60, 5);
+slider('screwSliders', 'gap', 'Gap (mm)', 0.1, 0.6, 0.05);
+slider('screwSliders', 'turn', 'Turn further (°)', -90, 90, 5);
+
+for (const [k, label] of [['fHorn', 'Horns'], ['fTip', 'Tips'], ['fTrim', 'Collar and beads'], ['fBase', 'Headband or tiara']]) {
+  const row = document.createElement('div'); row.className = 'fil'; row.id = k;
+  row.innerHTML = `<span>${label}</span>` + [1, 2, 3, 4].map(n => `<button data-fil="${k}" data-n="${n}">${n}</button>`).join('');
+  $('fils').appendChild(row);
+}
+for (const b of document.querySelectorAll('[data-fil]')) b.onclick = () => { p[b.dataset.fil] = +b.dataset.n; update(); };
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { p.view = b.dataset.view; update(); };
+for (const id of ['teeth', 'beads', 'addHorns', 'addBase', 'addTest']) $(id).onchange = () => update();
+
+// ---------------------------------------------------------------------------------------------------------------
+// What is made. A horn's settings, at a share of its size; the foot never gets thinner than its thread needs.
+const hornSettings = size => ({...p, len: Math.max(K.SCREWS[p.screw].hole * 2.4, p.len * size), dia: p.dia * size, tips: p.tips / 100});
+const seatOf = o => Math.max(o.dia / 2, K.SCREWS[p.screw].r + 2.8);
+// The horns: [{left, size, place}], as pairs from the inside out.
+function wanted() {
+  if (p.horns === 1) return [{left: false, size: 1, place: 0}];
+  const out = [{left: false, size: 1, place: 1}, {left: true, size: 1, place: 1}];
+  if (p.horns === 4) out.push({left: false, size: p.secondSize / 100, place: 2}, {left: true, size: p.secondSize / 100, place: 2});
+  return out;
+}
+let cache = new Map();
+const keep = (key, make) => { let v = cache.get(key); if (!v) { if (cache.size > 24) cache.clear(); cache.set(key, v = make()); } return v; };
+const SHAPE_KEYS = ['len', 'dia', 'belly', 'bend1', 'bend2', 'side', 'cork', 'turns', 'flat', 'tex', 'count', 'depth', 'spikes', 'spike', 'branch', 'branchLen', 'collar', 'facing', 'turn', 'gap', 'tips', 'screw'];
+const hornOf = (w, half) => { const o = hornSettings(w.size); return keep(JSON.stringify([w.left, half, SHAPE_KEYS.map(k => o[k])]), () => K.horn(o, w.left, half)); };
+function base() {
+  const seat = Math.min(16, seatOf(hornSettings(1))), at = wanted().map(w => ({sign: w.left ? -1 : 1, place: w.place}));
+  if (p.base === 'band') return K.headband({inside: p.inside, width: p.bandWidth, thick: p.bandThick, teeth: $('teeth').checked ? 2.4 : 0, seat, screw: p.screw, studs: at.map(a => a.sign * [0, p.apart, p.second][a.place])});
+  if (p.base === 'tiara') return K.tiara({round: p.round, wrap: p.wrap, style: p.style, tall: p.tall, dip: p.dip, lean: p.lean, thick: 3.2, points: p.points, beads: $('beads').checked, seat: K.SCREWS[p.screw].r + 1.6, foot: seatOf(hornSettings(1)), screw: p.screw,
+    studs: at.map(a => ({at: a.sign * [0, p.tApart, Math.min(p.wrap - 12, p.second)][a.place], out: p.tOut}))});
+  if (p.base === 'disc') return K.disc({seat, screw: p.screw});
+  return null;
+}
+const bodyParts = h => [{name: 'Horn', sheets: h.body, extruder: p.fHorn}, {name: 'Tip', sheets: h.tips, extruder: p.fTip}, {name: 'Collar', sheets: h.collar, extruder: p.fTrim}].filter(q => q.sheets.length);
+const baseParts = b => [{name: 'Base', sheets: b.sheets, extruder: p.fBase}, {name: 'Beads', sheets: b.beads || [], extruder: p.fTrim}, {name: 'Wall to snap off', sheets: b.wall || [], extruder: p.fBase}].filter(q => q.sheets.length);
+const halves = () => p.print === 'halves' && K.flatHorn(p);
+
+// Everything as it prints: [{name, parts}].
+function objects() {
+  const out = [], list = wanted(), kind = KINDS[p.kind][0];
+  if ($('addHorns').checked || p.base === 'none')
+    for (const w of list) {
+      const name = `${kind} horn${list.length > 1 ? (w.left ? ' left' : ' right') : ''}${w.place === 2 ? ' small' : ''}`;
+      if (halves()) for (const h of [0, 1]) out.push({name: `${name}, half ${h + 1}`, parts: bodyParts(hornOf(w, h))});
+      else out.push({name, parts: bodyParts(hornOf(w))});
+    }
+  if ($('addBase').checked && p.base !== 'none') {
+    const b = base(), name = {band: 'Headband', tiara: 'Tiara', disc: 'Sew-on disc'}[p.base];
+    for (let i = 0; i < (p.base === 'disc' ? list.length : 1); ++i) out.push({name, parts: baseParts(b)});
+  }
+  if ($('addTest').checked) out.push({name: 'Screw test stud', parts: [{name: 'Stud', sheets: K.disc({seat: 11, screw: p.screw}).sheets.slice(0, 1).concat(K.disc({seat: 11, screw: p.screw}).sheets.slice(-1)), extruder: p.fBase}]}, {name: 'Screw test nut', parts: [{name: 'Nut', sheets: [K.nut({screw: p.screw, gap: p.gap})], extruder: p.fHorn}]});
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+const viewer = new SharpViewer($('canvas'));
+const COLOURS = [null, [0.52, 0.5, 0.56], [0.86, 0.3, 0.32], [0.92, 0.72, 0.3], [0.86, 0.86, 0.88]], SKIN = [0.36, 0.3, 0.29];
+// A plain head to try them on: an egg of the head's size, with a chin, a nose and a neck. Its crown is at z = up.
+function head(a, b, up) {
+  const nu = 120, nv = 100, tall = b * 1.12, bump = (x, w) => Math.exp(-((x / w) ** 2));
+  return [Lamp.sheet(nu, nv, true, (i, j, front) => {
+    const th = PI * j / (nv - 1), f = 2 * PI * i / nu, down = -Math.cos(th), z = down * tall, low = Math.max(0, -down);
+    if (!front) return [0, 0, z + up - tall];
+    const s = Math.sin(th) ** (down < 0 ? 0.8 : 1), x = a * s * Math.sin(f) * (1 - 0.3 * low * low), y = b * s * Math.cos(f) * (1 - 0.1 * low), face = Math.max(0, Math.cos(f));
+    const nose = down > -0.42 ? Math.max(0, Math.min(1, (-0.02 - down) / 0.4)) : Math.max(0, 1 - (-0.42 - down) / 0.05);
+    return [x, y + 13 * nose * face ** 60 + 4 * face ** 40 * bump(down + 0.6, 0.05) + 5 * face ** 8 * bump(down - 0.06, 0.1), z + up - tall];
+  }), Lamp.moved([Lamp.ring(() => 1, () => a * 0.68, -tall * 2 - 18, -tall * 1.35, 48)], 0, -b * 0.18, up)[0]];
+}
+function worn() {
+  const out = [], list = wanted(), b = base();
+  const paint = (sheets, e) => out.push({sheets, colour: COLOURS[e]});
+  if (!b || p.base === 'disc') { // beside each other, standing on their discs
+    list.forEach((w, i) => {
+      const x = (w.left ? -1 : 1) * (list.length === 1 ? 0 : p.dia * (w.place === 2 ? 2.4 : 0.95) + 12), st = {o: [x, 0, 2.8], w: [0, 0, 1], f: [0, -1, 0]};
+      if (b) paint(Lamp.moved(b.sheets, x), p.fBase);
+      for (const q of bodyParts(hornOf(w))) paint(K.onto(q.sheets, st, p.facing, w.left), q.extruder);
+    });
+    return out;
+  }
+  const wear = s => K.map(s, b.wear);
+  for (const q of baseParts({...b, wall: []})) paint(wear(q.sheets), q.extruder);
+  list.forEach((w, i) => { for (const q of bodyParts(hornOf(w))) paint(wear(K.onto(q.sheets, b.studs[i], p.facing, w.left)), q.extruder); });
+  const h = p.base === 'band' ? head(p.inside / 2 * 0.985, p.inside / 2 * 1.24, p.inside / 2 * 1.085 - 2.6) : head(b.size[0] * 1.0, b.size[1] * 1.0, b.size[1] * 0.78);
+  out.push({sheets: h, colour: SKIN});
+  return out;
+}
+function asPrinted() {
+  const out = [], list = objects(), cols = Math.ceil(Math.sqrt(list.length)); let x = 0, y = 0, deep = 0;
+  list.forEach((o, i) => {
+    if (i && i % cols === 0) { x = 0; y -= deep + 8; deep = 0; }
+    const [lo, hi] = Lamp.bounds(o.parts.flatMap(q => q.sheets));
+    for (const q of o.parts) out.push({sheets: Lamp.moved(q.sheets, x - lo[0], y - hi[1], -lo[2]), colour: q.name === 'Wall to snap off' ? [0.3, 0.5, 0.75] : COLOURS[q.extruder]});
+    x += hi[0] - lo[0] + 8; deep = Math.max(deep, hi[1] - lo[1]);
+  });
+  return out;
+}
+
+let timer = 0, shownAs = '';
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
+const show = (id, yes) => (typeof id === 'string' ? $(id) : id).classList.toggle('hidden', !yes);
+function update() {
+  for (const k of ['kind', 'base', 'style', 'horns', 'tex', 'branch', 'collar', 'screw', 'view']) on(k, p[k]);
+  p.horns = +p.horns;
+  on('print', halves() ? 'halves' : 'stand');
+  for (const b of document.querySelectorAll('[data-print="halves"]')) b.disabled = !K.flatHorn(p);
+  for (const b of document.querySelectorAll('[data-fil]')) b.classList.toggle('on', p[b.dataset.fil] === +b.dataset.n);
+  const band = p.base === 'band', tiara = p.base === 'tiara', row = (k, yes) => show(sliders[k].row, yes);
+  show('bandBox', band); show('tiaraBox', tiara);
+  row('apart', band && p.horns > 1); row('tApart', tiara && p.horns > 1); row('tOut', tiara);
+  show('secondSliders', p.horns === 4); row('second', band || tiara); row('points', p.style !== 'band'); row('tall', p.style !== 'band');
+  row('turns', p.cork > 0); row('depth', p.tex !== 'smooth'); row('count', !['smooth', 'grooves', 'bark'].includes(p.tex));
+  row('branchLen', p.branch !== 'none'); row('spike', p.spikes > 0);
+  show('fTip', p.tips > 0); show('fTrim', p.collar !== 'none' || (tiara && $('beads').checked)); show('fBase', p.base !== 'none');
+  clearTimeout(timer);
+  timer = setTimeout(render, 60);
+}
+function render() {
+  try {
+    const problems = [], list = objects(), bed = printer.bed, w0 = wanted()[0], h = hornOf(w0, halves() ? 0 : undefined);
+    for (const o of list) {
+      const [lo, hi] = Lamp.bounds(o.parts.flatMap(q => q.sheets)), w = hi.map((v, i) => v - lo[i]);
+      if (w[2] > printer.height) { problems.push(`${o.name} is ${f0(w[2])} mm tall, more than the printer's ${f0(printer.height)}.${K.flatHorn(p) ? ' Print it lying down, or make it shorter.' : ' Make it shorter.'}`); break; }
+      if (Math.min(w[0], w[1]) > Math.min(...bed) || Math.max(w[0], w[1]) > Math.max(...bed)) { problems.push(`${o.name} is ${f0(w[0])} × ${f0(w[1])} mm, too big for the bed.`); break; }
+    }
+    if (p.base === 'band' && p.horns === 4 && Math.abs(p.second - p.apart) * PI / 180 * p.inside / 2 < seatOf(hornSettings(1)) * 2 + 2) problems.push('The two pairs of horns touch. Move the second pair further away.');
+    if (p.base === 'tiara' && p.horns === 4 && Math.abs(p.second - p.tApart) * PI / 180 * 85 < 24) problems.push('The two pairs of horns touch. Move the second pair further away.');
+    if (p.base === 'band' && p.horns > 1 && p.apart * PI / 180 * p.inside / 2 * 2 < seatOf(hornSettings(1)) * 2 + 2) problems.push('The two horns touch. Move them further from the top.');
+    if (p.base === 'band' && p.bandWidth < 10 && p.screw === 'big') problems.push('A band this narrow cuts the 16 mm stud thin. Make it 10 mm or wider, or use the 10 mm screw.');
+    if (p.horns > 1 && (p.base === 'band' || p.base === 'tiara')) {
+      // The two sides meet when the right horn's middle line crosses to the left.
+      const b = base(), at = b.studs[0], line = hornOf(w0).line, one = s => K.onto([{pos: new Float32Array(line(s).c)}], at, p.facing, false)[0].pos[0];
+      for (let s = 20; s <= p.len; s += 5) if (one(s) < p.dia / 2 * (1 - s / p.len)) { problems.push('The two horns run into each other. Lower the first curve, or turn the way they face.'); break; }
+      if (b.gap < 2 * seatOf(hornSettings(1))) problems.push('The feet of the horns are too wide for the space between the thorns. Use fewer points each side, or narrower horns.');
+    }
+    const hang = halves() ? 0 : K.hanging(hornOf(w0).body);
+    $('printTip').textContent = halves() ? 'Each half lies on its cut side and needs no supports. Screw both halves of a horn onto the stud to line them up while the glue dries, and keep glue off the thread.'
+      : hang > 150 ? `Standing, this horn hangs out further than it can print on its own: turn on tree supports.${K.flatHorn(p) ? ' Lying down, in two halves, it needs none.' : ' It twists out of one plane, so it can\'t be cut in two halves that lie flat.'}` : 'Standing, this horn needs no supports. A brim helps a tall one stay put.';
+    if (p.base === 'tiara' && p.dip > 0) $('printTip').textContent += ' The tiara stands on its point and on a thin wall under its lower edge, shown in blue when you preview it as printed. Snap the wall off afterwards.';
+    const as = [p.view, p.base].join();
+    if (as !== shownAs) { shownAs = as; [viewer.yaw, viewer.pitch, viewer.zoom] = p.view === 'bed' ? [-PI / 2 - 0.25, 0.85, 1.05] : p.base === 'tiara' ? [PI / 2 - 0.4, 0.12, 1.1] : p.base === 'band' ? [PI / 2 - 0.4, 0.1, 1] : [PI / 2 - 0.3, 0.2, 0.95]; }
+    viewer.show(p.view === 'bed' ? asPrinted() : worn(), false, false);
+    const [lo, hi] = Lamp.bounds(h.body.concat(h.tips));
+    $('facts').textContent = `Each horn is ${f0(p.len)} mm along its curve and ${f0(2 * seatOf(hornSettings(1)))} mm across the foot. ` + (p.base === 'none' ? '' : `They screw on with a ${p.screw === 'big' ? '16 mm (M16 × 2)' : '10 mm'} thread.`);
+    $('problem').innerHTML = problems.join('<br>');
+    show('problem', problems.length);
+    window.lastMade = {objects: list};
+  } catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; show('problem', true); console.error(e); }
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => { const [first, ...more] = objects(); if (first) post(Lamp.addMessage(first.name, first.parts, more)); };
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>

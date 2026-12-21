@@ -37,6 +37,7 @@ ICONS = {
  'menorah': s('M20 6v6M8 12v8a12 10 0 0 0 24 0v-8M14 12v8a6 5 0 0 0 12 0v-8') + s('M20 12v20M13 36h14M16 32h8') + ''.join(circ(x, 9.5, 1.3, A, True) for x in (8, 14, 26, 32)) + circ(20, 3.5, 1.3, A, True),
  'block-figures': s('M17 3h6v3h-6z') + s('M14 6h12v8H14z') + s('M12 15h16v10H12zM8 15h3v8H8zM29 15h3v8h-3z') + s('M12 26h7v10h-7zM21 26h7v10h-7z') + circ(17.5, 10, 0.8, A, True) + circ(22.5, 10, 0.8, A, True),
  'flutes': s('M5 29L29 5l6 6L11 35z') + s('M25 9l6 6') + ''.join(circ(x, 40 - x, 1.4, A, True) for x in (12, 16, 20, 24)) + s('M30 26v7M30 26l5-1.5v7', A),
+ 'horns': s('M7 33a13 13 0 0 1 26 0') + s('M11.5 23.5C3 20 3 10 9 4c-1 7 2 11 9 15') + s('M28.5 23.5C37 20 37 10 31 4c1 7-2 11-9 15') + s('M6.5 15l5-2.500M8.500 19.500l5-4M33.500 15l-5-2.500M31.500 19.500l-5-4', A),
  # Not makers: the row's scroll arrows and the main toolbar button that shows or hides the row.
  'arrow-left': s('M24 10L14 20l10 10', A, 2.4),
  'arrow-right': s('M16 10l10 10-10 10', A, 2.4),
