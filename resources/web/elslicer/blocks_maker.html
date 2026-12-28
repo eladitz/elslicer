@@ -501,7 +501,7 @@ function sizeName() {
 // ---------------------------------------------------------------------------------------------------------------
 // Controls.
 const sliders = {}, rows = {};
-function slider(parent, key, label, min, max, step, store = p, after = update) {
+function slider(parent, key, label, min, max, step, store = p, after = () => update()) {
   const row = document.createElement('div');
   row.className = 'slider';
   row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
