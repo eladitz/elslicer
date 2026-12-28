@@ -53,6 +53,7 @@ Each maker sits in the **Make** menu, and under Add Models when you right-click 
 - **Block figures:** a poseable figure in snap-together pieces, at brick scale or bigger for display.
 - **Mirror birds:** half a bird with a flat side; on a mirror the reflection makes the other half. Eight birds, with the wings in any position.
 - **Horns:** devil, ram, antlers, unicorn and ten more, that screw onto a headband, a forehead tiara or sew-on discs. One thread for all of them, so you can swap horns.
+- **Cat Hands:** tiny human hands for your cat's paws, for a photo. Praying, clasped, plotting and seven more poses, as human hands with painted nails, cartoon gloves or a skeleton. Shaped to print without supports, except the skeleton.
 - **Micro didgeridoo:** a full-length didgeridoo folded into standing legs or a snake coil, tuned to the note you choose. No supports, inside the pipe either.
 - **Nesting dolls:** smaller copies of your objects that fit inside each other.
 - **Fit to head:** scales a crown, headband or mask to a head of your size.

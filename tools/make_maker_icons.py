@@ -38,6 +38,7 @@ ICONS = {
  'block-figures': s('M17 3h6v3h-6z') + s('M14 6h12v8H14z') + s('M12 15h16v10H12zM8 15h3v8H8zM29 15h3v8h-3z') + s('M12 26h7v10h-7zM21 26h7v10h-7z') + circ(17.5, 10, 0.8, A, True) + circ(22.5, 10, 0.8, A, True),
  'flutes': s('M5 29L29 5l6 6L11 35z') + s('M25 9l6 6') + ''.join(circ(x, 40 - x, 1.4, A, True) for x in (12, 16, 20, 24)) + s('M30 26v7M30 26l5-1.5v7', A),
  'horns': s('M7 33a13 13 0 0 1 26 0') + s('M11.5 23.5C3 20 3 10 9 4c-1 7 2 11 9 15') + s('M28.5 23.5C37 20 37 10 31 4c1 7-2 11-9 15') + s('M6.5 15l5-2.500M8.500 19.500l5-4M33.500 15l-5-2.500M31.500 19.500l-5-4', A),
+ 'cat-hands': s('M10 21V9.500a2 2 0 0 1 4 0V19M14 18V6.500a2 2 0 0 1 4 0V18M18 18V5.500a2 2 0 0 1 4 0V18M22 18V7.500a2 2 0 0 1 4 0V20') + s('M26 21l3.500-4a2 2 0 0 1 3.200 2.400L28 27.500C26.500 30 24.500 30.500 23 30.500H14.500C12 30.500 10 27 10 21') + s('M12 31v5M25 31v5M9 36h19', A),
  # Not makers: the row's scroll arrows and the main toolbar button that shows or hides the row.
  'arrow-left': s('M24 10L14 20l10 10', A, 2.4),
  'arrow-right': s('M16 10l10 10-10 10', A, 2.4),

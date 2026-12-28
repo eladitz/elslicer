@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cat Hands</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 340px 1fr; gap: 18px; height: 100vh; }
+  .side { overflow-y: auto; padding-right: 6px; }
+  h3 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .grid button { padding: 6px 4px; font-size: 12px; }
+  .grid button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid button.on, .seg button.on { border-color: var(--accent); color: var(--accent); }
+  .slider { display: grid; grid-template-columns: 118px 1fr 58px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .slider label { color: var(--muted); }
+  .slider input[type=range] { min-width: 0; }
+  .slider input[type=number] { width: 58px; padding: 4px 6px; }
+  .seg { display: flex; gap: 6px; margin: 6px 0; }
+  .seg button { flex: 1; padding: 6px; font-size: 13px; }
+  .fil { display: grid; grid-template-columns: 118px repeat(4, 1fr); gap: 4px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .fil span { color: var(--muted); }
+  .fil button { padding: 4px 0; font-size: 12px; }
+  .fil button.on { border-color: var(--accent); color: var(--accent); }
+  input[type=text] { width: 100%; }
+  .field { margin: 6px 0; }
+  .view { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  canvas { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+  #facts { font-size: 13px; color: var(--muted); }
+  p.tip { font-size: 12px; color: var(--muted); margin: 6px 0; }
+  ol.tip { font-size: 12px; color: var(--muted); margin: 6px 0; padding-left: 18px; }
+  .seg button small { display: block; color: var(--muted); font-size: 11px; }
+  .grid.three { grid-template-columns: repeat(3, 1fr); }
+  label.tick { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="side">
+  <h1>Cat Hands</h1>
+  <p class="sub" style="margin-bottom:8px">Tiny hands for your cat. Its paws slide into the cuffs, loosely, for a photo.</p>
+
+  <h3>What the hands do</h3>
+  <div class="grid three" id="poses"></div>
+  <div id="singleBox">
+    <p class="tip">Fingers that point up. Click one to fold it.</p>
+    <div class="seg" id="digits"></div>
+    <div class="grid" id="thumbs"></div>
+  </div>
+  <div id="fanSliders"></div>
+  <div id="joinBox"><label class="tick"><input type="checkbox" id="joined"> Join the two at the fingertips</label></div>
+
+  <h3>Style</h3>
+  <div class="grid three" id="styles"></div>
+  <label class="tick" id="nailBox"><input type="checkbox" id="nails" checked> <span id="nailText">Fingernails</span></label>
+
+  <h3>Paw and size</h3>
+  <div class="seg" id="wears"></div>
+  <div id="sizeSliders"></div>
+  <p class="tip" id="sizeTip"></p>
+  <h3>Cuffs</h3>
+  <div class="grid" id="trims"></div>
+
+  <h3>Printing</h3>
+  <div class="seg" id="which"></div>
+  <p class="tip" id="printTip"></p>
+
+  <h3>Filaments</h3>
+  <div id="fils"></div>
+
+  <h3>Preview</h3>
+  <div class="seg"><button data-view="worn">On a cat</button><button data-view="bed">As printed</button></div>
+
+  <h3>For the cat</h3>
+  <p class="tip">Only for a quick photo while you watch. The hands should slip on and fall off by themselves, so never tape or tie them. Take them away if your cat minds, chews them, or walks off in them. Smooth any sharp edge or string of plastic first.</p>
+
+  <p class="note warn hidden" id="problem" style="margin-top:14px"></p>
+  <div class="footer">
+    <button id="cancel">Cancel</button>
+    <button id="add" class="primary">Add to plate</button>
+  </div>
+</div>
+<div class="view">
+  <canvas id="canvas"></canvas>
+  <div id="facts"></div>
+</div>
+
+<script src="lampkit.js"></script>
+<script src="handkit.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = message => { if (window.wx && window.wx.postMessage) window.wx.postMessage(JSON.stringify(message)); };
+let printer = {bed: [256, 256], height: 256, layer: 0.2};
+const K = HandKit, PI = Math.PI, f0 = v => Math.round(v).toString();
+const p = {pose: 'pray', fingers: '1111', thumb: 'side', spread: 1, style: 'human', wear: 'paw', paw: 26, room: 4, deep: 20, size: 38, trim: 'none', which: 'both',
+  fSkin: 1, fNail: 2, fTrim: 3, view: 'worn'};
+
+const sliders = {};
+function slider(parent, key, label, min, max, step) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><input type="number" min="${min}" max="${max}" step="${step}">`;
+  const [range, box] = row.querySelectorAll('input');
+  const set = v => { p[key] = v; range.value = v; box.value = v; };
+  range.oninput = () => { set(+range.value); update(); };
+  box.onchange = () => { const v = parseFloat(box.value); if (isFinite(v)) { set(Math.max(min, Math.min(max, v))); update(); } };
+  $(parent).appendChild(row);
+  sliders[key] = set; set(p[key]); set.row = row;
+}
+const buttons = (box, attr, list, pick) => { for (const [v, name, small] of list) { const b = document.createElement('button'); b.dataset[attr] = v; b.innerHTML = name + (small ? `<small>${small}</small>` : ''); b.onclick = () => { pick(v); update(); }; $(box).appendChild(b); } };
+const names = o => Object.entries(o).map(([k, v]) => [k, v.name]);
+buttons('poses', 'pose', names(K.POSES), v => { const q = K.POSES[v]; p.pose = v; if (q.fingers) { p.fingers = q.fingers; p.thumb = q.thumb; } });
+buttons('digits', 'digit', [[0, 'Index'], [1, 'Middle'], [2, 'Ring'], [3, 'Little']], i => { const f = [...p.fingers]; f[i] = f[i] === '0' ? '1' : '0'; p.fingers = f.join(''); });
+buttons('thumbs', 'thumb', [['side', 'Thumb out'], ['up', 'Thumb up'], ['across', 'Thumb across'], ['along', 'Thumb beside']], v => { p.thumb = v; });
+buttons('styles', 'style', names(K.STYLES), v => { p.style = v; });
+buttons('wears', 'wear', [['paw', 'Goes on a paw'], ['solid', 'Solid', 'to stand in front']], v => { p.wear = v; });
+buttons('trims', 'trim', names(K.TRIMS), v => { p.trim = v; });
+buttons('which', 'which', [['both', 'Both'], ['right', 'Right'], ['left', 'Left']], v => { p.which = v; });
+slider('fanSliders', 'spread', 'Fingers spread', 0.3, 1.6, 0.05);
+slider('sizeSliders', 'paw', 'Paw width (mm)', 14, 45, 1);
+slider('sizeSliders', 'room', 'Room round it (mm)', 2, 12, 0.5);
+slider('sizeSliders', 'deep', 'Cuff depth (mm)', 10, 50, 1);
+slider('sizeSliders', 'size', 'Hand size (mm)', 20, 60, 1);
+for (const [k, label] of [['fSkin', 'Hands'], ['fNail', 'Nails'], ['fTrim', 'Cuffs']]) {
+  const row = document.createElement('div'); row.className = 'fil'; row.id = k;
+  row.innerHTML = `<span>${label}</span>` + [1, 2, 3, 4].map(n => `<button data-fil="${k}" data-n="${n}">${n}</button>`).join('');
+  $('fils').appendChild(row);
+}
+for (const b of document.querySelectorAll('[data-fil]')) b.onclick = () => { p[b.dataset.fil] = +b.dataset.n; update(); };
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { p.view = b.dataset.view; update(); };
+for (const id of ['nails', 'joined']) $(id).onchange = () => update();
+
+// ---------------------------------------------------------------------------------------------------------------
+// What is made.
+const pair = () => K.POSES[p.pose].together, onePiece = () => pair() === 'clasp' || (pair() === 'steeple' && $('joined').checked);
+const settings = () => ({pose: p.pose, fingers: p.fingers, thumb: p.thumb, spread: p.spread, style: p.style, nails: $('nails').checked && p.style !== 'bones', paw: p.paw + p.room, deep: p.deep, size: p.size, trim: p.trim, solid: p.wear === 'solid', joined: onePiece()});
+const cache = new Map();
+function hand(left) {
+  const o = settings(), key = JSON.stringify([o, left]);
+  if (!cache.has(key)) { if (cache.size > 12) cache.clear(); cache.set(key, K.hand(o, left)); }
+  return cache.get(key);
+}
+const parts = list => [['Hand', 'skin', 'fSkin'], [p.style === 'cartoon' ? 'Seams' : 'Nails', 'nails', 'fNail'], ['Cuff', 'trim', 'fTrim'], ['Button', 'knob', 'fNail']]
+  .map(([name, key, fil]) => ({name, sheets: list.flatMap(h => h[key]), extruder: p[fil]})).filter(q => q.sheets.length);
+const sides = () => onePiece() || p.which === 'both' ? [false, true] : [p.which === 'left'];
+function objects() {
+  const name = K.POSES[p.pose].name;
+  if (onePiece()) return [{name: `${name} cat hands`, parts: parts([hand(false), hand(true)])}];
+  return sides().map(left => ({name: `${name} cat hand ${left ? 'left' : 'right'}`, parts: parts([hand(left)])}));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+const viewer = new Lamp.Viewer($('canvas'));
+const COLOURS = [null, [0.93, 0.74, 0.62], [0.86, 0.3, 0.38], [0.5, 0.62, 0.86], [0.88, 0.88, 0.9]];
+// The hands are drawn in skin, white cloth or bone while they're in the first filament.
+const paint = q => q.name === 'Hand' && q.extruder === 1 ? {human: COLOURS[1], cartoon: [0.93, 0.93, 0.95], bones: [0.9, 0.87, 0.76]}[p.style] : q.name === 'Seams' && q.extruder === 2 ? [0.2, 0.2, 0.23] : COLOURS[q.extruder];
+const FUR = [0.42, 0.41, 0.43], PALE = [0.62, 0.6, 0.6], EYE = [0.72, 0.74, 0.3], DARK = [0.06, 0.06, 0.07], NOSE = [0.7, 0.42, 0.42];
+const egg = (c, r, squash = () => 1) => Lamp.sheet(64, 40, true, (i, j, front) => {
+  const th = PI * j / 39, w = 2 * PI * i / 64, z = -Math.cos(th), s = Math.sin(th) * squash(z);
+  return front ? [c[0] + r[0] * s * Math.cos(w), c[1] + r[1] * s * Math.sin(w), c[2] + r[2] * z] : c;
+});
+function limb(a, b, ra, rb) {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), T = b.map((v, i) => (v - a[i]) / l), U = Math.abs(T[2]) > 0.9 ? [1, 0, 0] : [-T[1], T[0], 0], n = Math.hypot(...U), X = U.map(v => v / n);
+  const Y = [T[1] * X[2] - T[2] * X[1], T[2] * X[0] - T[0] * X[2], T[0] * X[1] - T[1] * X[0]];
+  return Lamp.sheet(32, 24, true, (i, j, front) => {
+    const w = 2 * PI * i / 32, k = j / 23, cap = k > 0.75 ? (k - 0.75) * 2 * PI : 0, s = Math.min(1, k / 0.75), r = (ra + (rb - ra) * s) * Math.cos(cap), along = s * l + rb * Math.sin(cap);
+    return a.map((v, q) => v + T[q] * along + (front ? r * (X[q] * Math.cos(w) + Y[q] * Math.sin(w)) : 0));
+  });
+}
+// A cat lying down, facing -y, its chest at y = 0 on the ground z = 0. s: its size.
+function cat(s) {
+  const out = [], put = (sheet, colour) => out.push({sheets: [K.map([sheet], q => q.map(v => v * s))[0]], colour});
+  put(egg([0, 88, 38], [50, 92, 44]), FUR); put(egg([0, 10, 40], [38, 34, 42]), FUR); put(egg([0, -6, 30], [27, 24, 30]), PALE);
+  put(egg([0, -14, 92], [43, 38, 36], z => 1 - 0.1 * z * z), FUR);
+  put(egg([-9, -46, 81], [12, 10, 9.5]), PALE); put(egg([9, -46, 81], [12, 10, 9.5]), PALE); put(egg([0, -44, 72], [10, 9, 7]), PALE);
+  put(egg([0, -55, 87], [4.2, 3, 3]), NOSE);
+  for (const x of [-1, 1]) {
+    put(Lamp.sheet(4, 9, true, (i, j, front) => { const k = j / 8, w = 2 * PI * i / 4, c = [x * (24 + 9 * k), -10 - 2 * k, 112 + 38 * k]; return front ? [c[0] + 16 * (1 - k) * Math.cos(w + 0.3 * x), c[1] + 8 * (1 - k) * Math.sin(w + 0.3 * x), c[2]] : c; }), FUR);
+    put(egg([x * 18, -45, 96], [8, 5.5, 7.5]), EYE); put(egg([x * 18.6, -49.3, 96], [2.2, 2, 6]), DARK);
+  }
+  return out;
+}
+const turn = (rows, at) => q => rows.map((r, i) => r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + at[i]);
+function worn() {
+  const s = Math.max(0.6, p.paw / 26), out = cat(s), kind = pair(), R = (p.paw + p.room) / 2, put = (left, f, colour) => { for (const q of parts([hand(left)])) out.push({sheets: K.map(q.sheets, f), colour: paint(q)}); };
+  const arms = p.wear === 'paw', arm = (a, b) => arms && out.push({sheets: [limb(a, b, p.paw * 0.62, p.paw * 0.46)], colour: FUR});
+  for (const left of sides()) {
+    const x = left ? 1 : -1;
+    if (kind === 'pray') {
+      // Palm to palm, the fingertips up, a cuff out to each side.
+      const y = -62 * s, z = R * 1.75 + K.WALL, m = turn([[0, 0, x], [0, left ? -1 : 1, 0], [1, 0, 0]].map((r, i) => i === 1 && left ? [0, 1, 0] : r), [0, y, z]);
+      put(left, m); arm([x * 40 * s, -4 * s, 26 * s], [x * (p.deep * 0.7), y, z - R * 0.72]);
+    } else if (kind) {
+      // Laid forward: what was up points away from the cat.
+      const e = 24 * PI / 180, c = Math.cos(e), n = Math.sin(e), y = -30 * s, z = R + 7 * s, m = turn([[-1, 0, 0], [0, -n, -c], [0, -c, n]], [0, y, z]);
+      put(left, m);
+      const b = hand(left).skin[hand(left).skin.length - (p.wear === 'solid' ? 2 : 1)], [lo, hi] = Lamp.bounds([{...b, pos: b.pos.filter((_, k) => b.pos[3 * Math.floor(k / 3) + 2] < 1), nu: 0, nv: 0}]);
+      let sum = 0, cnt = 0; for (let k = 0; k < b.pos.length; k += 3) if (b.pos[k + 2] < 0.01) { sum += b.pos[k]; ++cnt; }
+      const foot = m([sum / cnt, 0, 0]), tip = m([sum / cnt * 0.8, 0, p.deep * 0.6]);
+      arm([foot[0] * 1.05, 4 * s, 26 * s], tip);
+    } else if (p.thumb === 'up') {
+      // Knuckles inwards, the thumb pointing up.
+      const a = 0.8, b = 0.6, m = turn([[0, -x * b, -x * a], [0, a, -b], [x, 0, 0]], [x * 66 * s, -34 * s, R + 14 * s]);
+      put(left, m); arm([x * 40 * s, 0, 24 * s], m([0, 0, p.deep * 0.5]));
+    } else {
+      const e = 62 * PI / 180, c = Math.cos(e), n = Math.sin(e), at = [x * (24 * s + R * 0.9), -44 * s, R * 0.9 + 6 * s], m = turn([[-1, 0, 0], [0, -n, -c], [0, -c, n]], at);
+      put(left, m); arm([x * 30 * s, 2 * s, 24 * s], m([0, 0, p.deep * 0.6]));
+    }
+  }
+  return out;
+}
+function asPrinted() {
+  const out = [], lying = pair() === 'pray'; let x = 0;
+  for (const o of objects()) {
+    const [lo, hi] = Lamp.bounds(o.parts.flatMap(q => q.sheets));
+    for (const q of o.parts) out.push({sheets: Lamp.moved(q.sheets, lying ? -lo[0] : x - lo[0], lying ? x - lo[1] : -(lo[1] + hi[1]) / 2, -lo[2]), colour: paint(q)});
+    x += (lying ? hi[1] - lo[1] : hi[0] - lo[0]) + 10;
+  }
+  return out;
+}
+
+let timer = 0, shownAs = '';
+const on = (attr, v) => { for (const b of document.querySelectorAll(`[data-${attr}]`)) b.classList.toggle('on', b.dataset[attr] === String(v)); };
+const show = (id, yes) => (typeof id === 'string' ? $(id) : id).classList.toggle('hidden', !yes);
+function update() {
+  for (const k of ['pose', 'thumb', 'style', 'wear', 'trim', 'which', 'view']) on(k, p[k]);
+  for (const b of document.querySelectorAll('[data-digit]')) b.classList.toggle('on', p.fingers[b.dataset.digit] !== '0');
+  for (const b of document.querySelectorAll('[data-fil]')) b.classList.toggle('on', p[b.dataset.fil] === +b.dataset.n);
+  document.querySelector('[data-digit="2"]').classList.toggle('hidden', p.style === 'cartoon');
+  show('singleBox', !pair()); show('fanSliders', !pair() || pair() === 'steeple'); show('joinBox', pair() === 'steeple');
+  show('nailBox', p.style !== 'bones'); $('nailText').textContent = p.style === 'cartoon' ? 'Seams on the back' : 'Fingernails';
+  $('fNail').firstChild.textContent = p.style === 'cartoon' ? 'Seams, button' : 'Nails, button';
+  show('fNail', ($('nails').checked && p.style !== 'bones') || p.trim === 'shirt'); show('fTrim', p.trim !== 'none');
+  show('which', !onePiece());
+  clearTimeout(timer);
+  timer = setTimeout(render, 60);
+}
+function render() {
+  try {
+    const problems = [], list = objects(), bed = printer.bed; let size = [0, 0, 0];
+    for (const o of list) {
+      const [lo, hi] = Lamp.bounds(o.parts.flatMap(q => q.sheets)), w = hi.map((v, i) => v - lo[i]);
+      size = w;
+      if (w[2] > printer.height) { problems.push('This is taller than the printer. Make the hands smaller.'); break; }
+      if (Math.min(w[0], w[1]) > Math.min(...bed) || Math.max(w[0], w[1]) > Math.max(...bed)) { problems.push('This is too big for the bed. Make the hands smaller.'); break; }
+    }
+    const most = Math.floor(((p.paw + p.room) / 2 + K.WALL) / 0.27);
+    if (pair() !== 'pray' && p.size > most) problems.push(`The wrist is wider than its cuff, so its edge would print in the air. Make the hands ${most} mm or smaller, or the cuff wider.`);
+    if (p.style === 'bones' && p.size < 26) problems.push('Bones this small are thin and snap easily. Make the hands 26 mm or bigger.');
+    $('sizeTip').textContent = p.wear === 'paw' ? `Measure across your cat's paw at its widest, fur included. The cuffs are ${(p.paw + p.room).toFixed(0)} mm wide inside.` : 'The cuffs are filled in, to stand the hands in front of the cat.';
+    $('printTip').textContent = (pair() === 'pray' ? 'Each hand prints palm down, with its cuff opening upwards. Put the two flat palms together, with a drop of glue or without.'
+      : onePiece() ? 'The two hands print as one piece, standing on their cuffs. A brim helps them stay put.' : 'Each hand prints standing on its cuff. A brim helps it stay put.')
+      + (p.style === 'bones' && pair() !== 'pray' ? ' The bones are thin and a few knuckles start in the air, so tree supports give the cleanest ones.'
+        : pair() === 'clasp' ? ' It holds itself up. Small spots under the fingers may sag a little, out of sight.' : ' No supports needed.');
+    const as = [p.view, pair()].join();
+    if (as !== shownAs) { shownAs = as; [viewer.yaw, viewer.pitch, viewer.zoom] = p.view === 'bed' ? [-PI / 2 - 0.45, pair() === 'pray' ? 0.75 : 0.45, 0.95] : pair() ? pair() === 'pray' ? [-PI / 2 - 0.3, 0.16, 0.86] : [-PI / 2 - 0.3, 0.2, 0.78] : [-PI / 2 - 0.12, 0.15, 0.88]; }
+    viewer.show(p.view === 'bed' ? asPrinted() : worn(), false, false);
+    $('facts').textContent = `${onePiece() ? 'The pair is' : 'Each hand is'} ${size.map(f0).join(' × ')} mm as printed.`;
+    $('problem').innerHTML = problems.join('<br>');
+    show('problem', problems.length);
+    window.lastMade = {objects: list};
+  } catch (e) { $('problem').textContent = 'Something went wrong drawing it: ' + e.message; show('problem', true); console.error(e); }
+}
+window.fromApp = message => { if (message.type === 'printer') { printer = message; update(); } };
+$('cancel').onclick = () => post({cmd: 'close'});
+$('add').onclick = () => { const [first, ...more] = objects(); if (first) post(Lamp.addMessage(first.name, first.parts, more)); };
+update();
+post({cmd: 'ready'});
+</script>
+<script src="maker_state.js"></script>
+</body>
+</html>
